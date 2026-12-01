@@ -155,14 +155,25 @@ export function run(opts) {
   var base = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.05, 12, 72), rimMat); base.rotation.x = Math.PI / 2; base.position.y = 0.08; jar.add(base);
 
   // Paper label around the front of the jar
-  var labelTex = canvasTex(1024, 256, function (g) {
+  function labelPaper(g) {
     g.fillStyle = '#FBF8F1'; g.fillRect(0, 0, 1024, 256);
     g.strokeStyle = '#1A2740'; g.lineWidth = 4; g.strokeRect(18, 18, 988, 220);
     g.lineWidth = 1.5; g.strokeRect(30, 30, 964, 196);
+  }
+  // The jar's label carries the Dioba logo (the word "dioba" until the logo has loaded)
+  var labelTex = canvasTex(1024, 256, function (g) {
+    labelPaper(g);
     g.fillStyle = '#1A2740'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '600 76px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('August revenue', 512, 112);
-    g.fillStyle = '#4A5670'; g.font = '400 34px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('Steam, 2026', 512, 182);
+    g.font = '700 96px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('dioba', 512, 132);
   });
+  var logoImg = new Image();
+  logoImg.onload = function () {
+    var g = labelTex.image.getContext('2d'), lh = 132, lw = lh * 318 / 92;
+    labelPaper(g);
+    g.drawImage(logoImg, 512 - lw / 2, 128 - lh / 2, lw, lh);
+    labelTex.needsUpdate = true;
+  };
+  logoImg.src = new URL('./logo.svg', import.meta.url).href;
   var label = new THREE.Mesh(new THREE.CylinderGeometry(1.145, 1.145, 0.95, 64, 1, true, -1.05, 2.1),
     new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.85 }));
   label.position.y = 1.3; jar.add(label);
@@ -256,6 +267,38 @@ export function run(opts) {
     renderer.domElement.style.height = h + 'px';
     camera.aspect = w / h; camera.updateProjectionMatrix();
     baseDist = fitDistance();
+    fitToStage(w, h);
+  }
+
+  // Moves the camera back until the name cards, the pedestals and the jar all fit inside the stage,
+  // checked at the closest point the camera reaches (the push at the end).
+  function fitToStage(w, h) {
+    var v = new THREE.Vector3(), hostBox = host.getBoundingClientRect();
+    var pot = hud.querySelector('.hud-pot');
+    var topLimit = pot ? pot.getBoundingClientRect().bottom - hostBox.top + 10 : h * 0.18;
+    var cardH = 0;
+    list.forEach(function (x) { cardH = Math.max(cardH, x.card.offsetHeight || 0); });
+    if (!cardH) cardH = 84;
+    var bottomLimit = h - 12;
+    if (portrait && labelHost !== hud) bottomLimit = labelHost.getBoundingClientRect().top - hostBox.top - 10;
+    var side = portrait ? 8 : 72;   // cards are centred on their pedestal and about 120px wide
+    for (var k = 0; k < 40; k++) {
+      placeCamera(baseDist * 0.93, ELEV + 0.05, -0.05);
+      camera.updateMatrixWorld();
+      var ok = true;
+      list.forEach(function (x, i) {
+        var px = spots[i][0], pz = spots[i][1];
+        // the card hangs under the pedestal's front edge; on phones the pedestal itself must clear the card grid
+        v.set(px, 0, pz + (portrait ? 1.06 : 1.12)).project(camera);
+        var sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h;
+        if ((portrait ? sy : sy + cardH) > bottomLimit) ok = false;
+        if (sx < side || sx > w - side) ok = false;
+      });
+      v.set(0, 3.75, JZ).project(camera);
+      if ((1 - v.y) / 2 * h < topLimit) ok = false;
+      if (ok) break;
+      baseDist *= 1.05;
+    }
   }
   resize();
   window.addEventListener('resize', resize);
