@@ -136,15 +136,6 @@
   .faq details[open] summary::after { transform: rotate(-135deg); margin-top: 9px; }
   .faq details p { margin: 0 0 var(--s-5); color: var(--ink-soft); max-width: 40rem; }
 
-  /* Footer */
-  .site-footer .foot-grid nav { display: block; margin: 0; }
-  .foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--s-6); margin-bottom: var(--s-6); }
-  .foot-grid img { height: 24px; width: auto; margin-bottom: var(--s-3); }
-  .foot-grid h2 { font-size: var(--t-small); font-weight: 600; color: var(--ink); margin: 0 0 var(--s-2); }
-  .foot-grid ul { list-style: none; padding: 0; margin: 0; }
-  .foot-grid li a { display: inline-block; padding: 6px 0; text-decoration: none; }
-  .foot-grid li a:hover { text-decoration: underline; }
-  .site-footer .legal { border-top: 1px solid var(--rule); padding-top: var(--s-5); }
 
   @media (max-width: 960px) {
     .ledger-bar { flex-wrap: wrap; }
@@ -173,8 +164,6 @@
     .ledger-body { padding: var(--s-4); }
     .rows .col-terms, .rows .col-sofar { display: none; }
     .statement { padding: var(--s-4); }
-    .foot-grid { grid-template-columns: 1fr 1fr; }
-    .foot-grid > div:first-child { grid-column: 1 / -1; }
   }
   /* Landing stage: 3D payout scene at the top of the page, then the logo (assets/intro3d.js) */
   .stage { --stage-h: clamp(460px, 64vh, 620px); --stage-compact: clamp(190px, 26vh, 250px); position: relative; overflow: hidden; height: var(--stage-h); background: var(--paper); border-bottom: 1px solid var(--line); transition: height 800ms cubic-bezier(.2,.7,.2,1); }
@@ -239,7 +228,7 @@
     <header class="site-header">
       <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
       <nav class="site-nav" aria-label="Main">
-        <a class="nav-link" href="#how">How it works</a>
+        <a class="nav-link" href="sync.html">Dioba Sync</a>
         <a class="nav-link" href="#pricing">Pricing</a>
         <a class="nav-link" href="calculator/">Calculator</a>
         <a class="btn btn-sm btn-primary" data-link="reserve" href="#beta">Join the beta</a>
@@ -437,7 +426,7 @@
       </nav>
     </div>
     <div class="legal">
-      <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation or Google. Steam is a trademark of Valve Corporation.</p>
       <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
     </div>
   </footer>

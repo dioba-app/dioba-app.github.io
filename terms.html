@@ -30,8 +30,10 @@
   <header class="site-header">
     <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
     <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="sync.html">Dioba Sync</a>
+      <a class="nav-link" href="./#pricing">Pricing</a>
       <a class="nav-link" href="calculator/">Calculator</a>
-      <a class="btn btn-sm btn-primary" data-link="reserve" href="./#beta">Join the beta</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="reserve.html">Join the beta</a>
     </nav>
   </header>
 
@@ -69,14 +71,24 @@
   </main>
 
   <footer class="site-footer">
-    <nav aria-label="Footer">
-      <a href="./">Home</a>
-      <a href="calculator/">Calculator</a>
-      <a href="privacy.html">Privacy</a>
-      <a href="terms.html">Terms</a>
-      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
-    </nav>
-    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+    <div class="foot-grid">
+      <div>
+        <img src="assets/logo.svg" alt="Dioba" width="318" height="92">
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i> is Croatian for dividing something into shares.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul><li><a href="calculator/">Calculator</a></li><li><a data-link="download" href="sheet.html">Google Sheet</a></li><li><a href="sync.html">Dioba Sync beta</a></li><li><a href="./#pricing">Pricing</a></li></ul>
+      </nav>
+      <nav aria-label="Company">
+        <h2>Company</h2>
+        <ul><li><a data-link="email" href="mailto:hello@dioba.app">Contact</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="terms.html">Terms</a></li></ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation or Google. Steam is a trademark of Valve Corporation.</p>
+      <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    </div>
   </footer>
 </div>
 </body>

@@ -81,9 +81,11 @@
   .st-split-key { font-size: var(--t-micro); color: var(--ink-soft); margin: 0 0 var(--s-5); }
   .fine { font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-5) 0 0; }
 
-  .beta-strip { background: var(--ink); color: var(--on-dark); border-radius: var(--r-xl); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: center; justify-content: space-between; flex-wrap: wrap; margin: var(--s-7) 0 var(--s-5); }
-  .beta-strip .h3 { color: #fff; font-size: 1.5rem; margin-bottom: var(--s-2); }
-  .beta-strip p { margin: 0; max-width: 40rem; color: var(--on-dark-soft); }
+  .beta-strip { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: center; justify-content: space-between; flex-wrap: wrap; margin: var(--s-7) 0 var(--s-5); }
+  .beta-strip .h3 { font-size: 1.35rem; margin-bottom: var(--s-2); }
+  .beta-strip p { margin: 0; max-width: 40rem; color: var(--ink-soft); }
+  .beta-strip .cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-5); }
+  .beta-strip .cta a.more { font-weight: 600; }
 
   .explainer { padding: var(--s-8) 0 0; }
   .explainer .h2 { margin-bottom: var(--s-6); }
@@ -131,8 +133,10 @@
   <header class="site-header">
     <a class="wordmark" href="../"><img src="../assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
     <nav class="site-nav" aria-label="Main">
-      <a class="nav-link" href="../">How it works</a>
-      <a class="btn btn-sm btn-primary" data-link="reserve" href="../#beta">Join the beta</a>
+      <a class="nav-link" href="../sync.html">Dioba Sync</a>
+      <a class="nav-link" href="../#pricing">Pricing</a>
+      <a class="nav-link" href="../calculator/" aria-current="page">Calculator</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="../reserve.html">Join the beta</a>
     </nav>
   </header>
 
@@ -229,28 +233,37 @@
           <p>For each person and month you get a statement: revenue received, the amount their share is based on, what they're owed, what they've been paid so far and how much of their cap is left.</p>
         </div>
       </div>
-      <p class="small">Example: with a €10,000 advance, a composer on 10% from first euro and an artist on 15% after recoupment, a €5,200 month pays the composer €520 and the artist €780 once the advance is paid back. <a href="../#recoup-title">See the full example</a>.</p>
+      <p class="small">Example: with a €10,000 advance, a composer on 10% from first euro and an artist on 15% after recoupment, a €5,200 month pays the composer €520 and the artist €780 once the advance is paid back. <a href="../">See it play out month by month</a>.</p>
     </section>
 
-    <section class="beta-strip on-dark" aria-labelledby="beta-h">
+    <section class="beta-strip" aria-labelledby="beta-h">
       <div>
         <h2 class="h3" id="beta-h">Want this to update itself?</h2>
-        <p>The Dioba beta pulls your Steam sales every day and keeps every statement current. Free during the beta. The first 10 studios keep €99 a year for life.</p>
+        <p>Dioba Sync imports your Steam sales into your own Google Sheet every day and drafts every statement for you to approve. Free during the beta; the first 10 studios then pay €99 a year, locked for life.</p>
       </div>
-      <a class="btn btn-accent" data-link="reserve" href="../#beta">Reserve a founding spot</a>
+      <div class="cta"><a class="btn btn-primary" data-link="reserve" href="../reserve.html">Reserve a founding spot</a><a class="more" href="../sync.html">How it works</a></div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <nav aria-label="Footer">
-      <a href="../">Home</a>
-      <a data-link="download" href="../#ways">Google Sheet version</a>
-      <a href="../privacy.html">Privacy</a>
-      <a href="../terms.html">Terms</a>
-      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
-    </nav>
-    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
-    <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    <div class="foot-grid">
+      <div>
+        <img src="../assets/logo.svg" alt="Dioba" width="318" height="92">
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i> is Croatian for dividing something into shares.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul><li><a href="../calculator/">Calculator</a></li><li><a data-link="download" href="../sheet.html">Google Sheet</a></li><li><a href="../sync.html">Dioba Sync beta</a></li><li><a href="../#pricing">Pricing</a></li></ul>
+      </nav>
+      <nav aria-label="Company">
+        <h2>Company</h2>
+        <ul><li><a data-link="email" href="mailto:hello@dioba.app">Contact</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../terms.html">Terms</a></li></ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation or Google. Steam is a trademark of Valve Corporation.</p>
+      <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    </div>
   </footer>
 </div>
 
