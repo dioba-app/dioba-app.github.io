@@ -1,0 +1,31 @@
+[Unit]
+Description=Dioba Sync web app (dioba.app/studio)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dioba-app
+Group=dioba-app
+Environment=PORT=8790
+Environment=BASE_URL=https://dioba.app
+Environment=DIOBA_APP_DB=/var/lib/dioba-app/dioba-app.db
+Environment=DIOBA_APP_SECRET_FILE=/etc/dioba-app/secret.key
+# RESEND_API_KEY, MAIL_FROM and SERVER_IP live here (root and dioba-app only)
+EnvironmentFile=-/etc/dioba-app/app.env
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /opt/dioba-app/server.js
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/dioba-app
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

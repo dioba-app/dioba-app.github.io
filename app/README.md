@@ -1,8 +1,8 @@
 # Dioba Sync: server prototype
 
-The first piece of the Dioba Sync web app from the plan: for each studio, download new and changed Steam sales every
-morning and save them to a database. There's no web interface yet; you run it from the server's command line.
-Logins, the team, payouts and statements come next.
+The Dioba Sync web app from the plan, at **https://dioba.app/studio/**. Studios log in with an emailed link (no
+passwords), connect Steam, and see their monthly revenue. Every morning a timer downloads new and changed Steam sales.
+Next: the team, payouts and statements with private links for collaborators.
 
 Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node 22.13 or newer).
 
@@ -12,6 +12,8 @@ Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node
 | Database | `/var/lib/dioba-app/dioba-app.db` (only the `dioba-app` user can read it) |
 | Encryption key | `/etc/dioba-app/secret.key` (root and `dioba-app` only). **Back it up**: without it, saved Steam keys can't be read |
 | Daily run | `dioba-sync.timer`, every morning around 06:15 server time |
+| Web app | `dioba-studio` service on 127.0.0.1:8790, behind nginx at `/studio/` |
+| Settings | `/etc/dioba-app/app.env` (Resend key, sender, server address) |
 | Command | `dioba-app` (as root) |
 
 ## Install or update (as root)
@@ -45,6 +47,28 @@ dioba-app report 1
 Other commands: `dioba-app studios` (status of every studio), `dioba-app delete-studio 1` (deletes the studio and
 everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`; logs: `journalctl -u dioba-sync -n 50`.
 
+## Turn on the web app (once)
+
+1. **nginx**: the `/studio/` lines are in `server/dioba-api.nginx.conf`. Copy it again and reload:
+   `cp /var/www/dioba/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx`
+2. **Resend** (login and statement emails):
+   - In Resend, add the domain `dioba.app` and add the DNS records it shows at your domain registrar. Wait until
+     Resend says *Verified*.
+   - Create an API key with *Sending access*.
+   - On the server: `nano /etc/dioba-app/app.env`, put the key after `RESEND_API_KEY=`, save, then
+     `systemctl restart dioba-studio`.
+3. **Invite a studio** (only invited studios can log in during the beta): `dioba-app add-studio "Studio" lead@studio.example`.
+   They go to https://dioba.app/studio/, enter that email, and get a login link.
+
+In the web app a studio can connect Steam (the key is checked with Steam, then stored encrypted; the page shows this
+server's address for Steam's allowed list), press *Sync now*, set its currency, Steam's cut, exchange rate, first month
+and games, correct any month (other stores, the amount actually received), and delete everything.
+
+Security: login links work once for 15 minutes and are confirmed with a button (so email scanners can't use them);
+tokens and sessions are stored only as hashes; cookies are `HttpOnly`, `Secure`, `SameSite=Lax`; every form needs a
+CSRF token and must come from dioba.app; login requests are rate limited; unknown emails get the same answer as
+known ones.
+
 ## How the sync works
 
 1. If nothing is queued, ask Steam (`GetChangedDatesForPartner`) which dates changed since the saved highwatermark,
@@ -58,6 +82,9 @@ Amounts are stored as whole ten-thousandths of a dollar (Steam's four decimals),
 Reference: [Steamworks IPartnerFinancialsService](https://partner.steamgames.com/doc/webapi/IPartnerFinancialsService).
 
 ## Tests
+
+`node tests/app_web.test.js`: login links (once only, through a button), unknown emails, CSRF and other-site forms,
+connecting a wrong and a right key, revenue with settings and overrides, rate limits, and delete everything.
 
 `node tests/app_sync.test.js`: paging, corrected dates, resuming after a failure, partial first syncs, the key being
 encrypted at rest and bound to its studio, deleting everything, and keys never appearing in errors or logs.

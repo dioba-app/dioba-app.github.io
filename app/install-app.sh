@@ -25,6 +25,7 @@ fi
 
 install -d -m 755 /opt/dioba-app /opt/dioba-app/lib
 install -m 644 "$HERE/cli.js" /opt/dioba-app/cli.js
+install -m 644 "$HERE/server.js" /opt/dioba-app/server.js
 install -m 644 "$HERE"/lib/*.js /opt/dioba-app/lib/
 install -m 644 "$HERE/package.json" /opt/dioba-app/package.json
 install -d -o dioba-app -g dioba-app -m 750 /var/lib/dioba-app
@@ -39,6 +40,19 @@ fi
 chown root:dioba-app /etc/dioba-app/secret.key
 chmod 640 /etc/dioba-app/secret.key
 
+# Settings for the web app: the Resend key goes here. Created once with placeholders; never overwritten.
+if [ ! -f /etc/dioba-app/app.env ]; then
+  cat > /etc/dioba-app/app.env <<'ENV'
+# Dioba Sync web app settings. After editing: systemctl restart dioba-studio
+RESEND_API_KEY=
+MAIL_FROM=Dioba <login@dioba.app>
+SERVER_IP=38.242.241.27
+ENV
+  echo "Created /etc/dioba-app/app.env: add your Resend API key there."
+fi
+chown root:dioba-app /etc/dioba-app/app.env
+chmod 640 /etc/dioba-app/app.env
+
 # A command for root: runs the tool as the dioba-app user with the right paths
 cat > /usr/local/bin/dioba-app <<'SH'
 #!/bin/sh
@@ -49,11 +63,16 @@ chmod 755 /usr/local/bin/dioba-app
 
 install -m 644 "$HERE/dioba-sync.service" /etc/systemd/system/dioba-sync.service
 install -m 644 "$HERE/dioba-sync.timer" /etc/systemd/system/dioba-sync.timer
+install -m 644 "$HERE/dioba-studio.service" /etc/systemd/system/dioba-studio.service
 systemctl daemon-reload
 systemctl enable --now dioba-sync.timer >/dev/null 2>&1
+systemctl enable dioba-studio >/dev/null 2>&1
 
 dioba-app init >/dev/null
-echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer)"
+systemctl restart dioba-studio
+sleep 1
+echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer). Web app: $(systemctl is-active dioba-studio)"
+if curl -fsS http://127.0.0.1:8790/studio/health >/dev/null 2>&1; then echo "The web app answers on 127.0.0.1:8790"; else echo "The web app did not answer. See: journalctl -u dioba-studio -n 50" >&2; fi
 cat <<'TXT'
 
 Try it:

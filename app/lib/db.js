@@ -63,6 +63,36 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   status TEXT NOT NULL DEFAULT 'running',    -- running, ok, partial, failed
   error TEXT
 );
+CREATE TABLE IF NOT EXISTS login_tokens (
+  token_hash TEXT PRIMARY KEY,               -- sha256 of the token in the emailed link
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  session_hash TEXT PRIMARY KEY,             -- sha256 of the cookie value
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  csrf TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studio_settings (
+  studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
+  currency TEXT NOT NULL DEFAULT '€',
+  steam_cut_pct REAL NOT NULL DEFAULT 30,
+  usd_rate REAL NOT NULL DEFAULT 1,          -- USD to the studio's currency, unless a month has its own
+  start_month TEXT NOT NULL DEFAULT '',      -- YYYY-MM; sales before it are left out
+  apps TEXT NOT NULL DEFAULT ''              -- Steam app IDs to include; empty = all
+);
+CREATE TABLE IF NOT EXISTS revenue_months (
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,                       -- YYYY-MM
+  steam_cut_pct REAL,                        -- NULL = the studio's default
+  usd_rate REAL,                             -- NULL = the studio's default
+  other_cents INTEGER NOT NULL DEFAULT 0,    -- other stores, in the studio's currency
+  override_cents INTEGER,                    -- what actually reached the bank; NULL = calculated
+  PRIMARY KEY (studio_id, month)
+);
 `;
 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');

@@ -36,6 +36,12 @@ async function syncStudio(db, secret, studioId, opts = {}) {
   const maxDates = opts.maxDates || Infinity;
   const key = studioKey(db, secret, studioId);
   if (!key) throw new Error('Studio ' + studioId + ' has no Steam key yet.');
+  // The daily timer and the "Sync now" button must not run at the same time for one studio.
+  // A run that crashed counts as finished after two hours.
+  const busySince = new Date(Date.now() - 2 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  if (db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studioId, busySince)) {
+    throw new Error('A sync is already running for this studio.');
+  }
 
   const run = db.prepare('INSERT INTO sync_runs (studio_id, started_at) VALUES (?, ?)').run(studioId, now());
   const runId = Number(run.lastInsertRowid);
