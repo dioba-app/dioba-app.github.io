@@ -1,0 +1,85 @@
+<!doctype html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1A2740; margin: 0; padding: 4px 2px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 4px; }
+  input, select { font: inherit; width: 100%; box-sizing: border-box; min-height: 34px; padding: 4px 8px; border: 1px solid #DCE1E8; border-radius: 6px; background: #fff; }
+  .row { display: flex; gap: 12px; } .row > div { flex: 1; }
+  .hint { color: #4A5670; font-size: 12px; margin: 4px 0 0; }
+  table { border-collapse: collapse; font-size: 12px; margin-top: 8px; width: 100%; display: block; overflow-x: auto; }
+  td, th { border: 1px solid #ECEFF3; padding: 3px 6px; white-space: nowrap; text-align: left; }
+  th { background: #F6F7F9; }
+  button { font: 600 14px/1 inherit; margin-top: 16px; min-height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid #22797A; background: #22797A; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #msg { margin-top: 12px; font-size: 13px; } .err { color: #A3392B; } .ok { color: #22797A; font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <p class="hint" style="margin-top:0">Upload a sales or payout report from any store (itch.io, Epic, a console store, a publisher). The sheet adds up the amount column per month. Importing the same store again replaces its months, so nothing is counted twice.</p>
+  <label for="file">Report file (CSV)</label>
+  <input id="file" type="file" accept=".csv,text/csv,text/plain">
+  <div id="cols" hidden>
+    <label for="store">Store</label>
+    <input id="store" placeholder="For example itch.io">
+    <div class="row">
+      <div><label for="dateCol">Date column</label><select id="dateCol"></select></div>
+      <div><label for="amountCol">Amount column</label><select id="amountCol"></select></div>
+    </div>
+    <label for="format">Date format</label>
+    <select id="format">
+      <option value="YMD">2026-08-31 (year first)</option>
+      <option value="DMY">31.08.2026 or 31/08/2026 (day first)</option>
+      <option value="MDY">08/31/2026 (month first, US)</option>
+    </select>
+    <p class="hint">Pick the amount that actually reached you (after the store's fee), in the currency you pay people in.</p>
+    <div id="sample"></div>
+    <button id="go" type="button">Import</button>
+  </div>
+  <div id="msg" role="status"></div>
+<script>
+  var text = '';
+  var $ = function (id) { return document.getElementById(id); };
+  function say(t, cls) { $('msg').textContent = t; $('msg').className = cls || ''; }
+  function opt(sel, header) {
+    sel.innerHTML = '';
+    header.forEach(function (h, i) { var o = document.createElement('option'); o.value = i; o.textContent = h || ('Column ' + (i + 1)); sel.appendChild(o); });
+  }
+  $('file').addEventListener('change', function () {
+    var f = this.files[0]; if (!f) return;
+    say('Reading the file...');
+    var reader = new FileReader();
+    reader.onload = function () {
+      text = String(reader.result);
+      google.script.run.withSuccessHandler(function (p) {
+        opt($('dateCol'), p.header); opt($('amountCol'), p.header);
+        p.header.forEach(function (h, i) {
+          var l = String(h).toLowerCase();
+          if (/date|month|period|day/.test(l)) $('dateCol').value = i;
+          if (/net|payout|revenue|earn|amount|total/.test(l)) $('amountCol').value = i;
+        });
+        var t = document.createElement('table'), head = '<tr>' + p.header.map(function (h) { return '<th></th>'; }).join('') + '</tr>';
+        t.innerHTML = head + p.sample.map(function (r) { return '<tr>' + p.header.map(function () { return '<td></td>'; }).join('') + '</tr>'; }).join('');
+        p.header.forEach(function (h, i) { t.rows[0].cells[i].textContent = h; });
+        p.sample.forEach(function (r, k) { p.header.forEach(function (h, i) { t.rows[k + 1].cells[i].textContent = r[i] == null ? '' : r[i]; }); });
+        $('sample').innerHTML = ''; $('sample').appendChild(t);
+        $('cols').hidden = false;
+        say(p.count + ' rows found. Check the columns, then Import.');
+      }).withFailureHandler(function (e) { say(e.message, 'err'); }).DS_previewCsv(text);
+    };
+    reader.onerror = function () { say('The file could not be read.', 'err'); };
+    reader.readAsText(f);
+  });
+  $('go').addEventListener('click', function () {
+    var btn = this; btn.disabled = true; say('Importing...');
+    google.script.run.withSuccessHandler(function (r) {
+      say('Imported ' + r.months + ' month(s)' + (r.skipped ? ', ' + r.skipped + ' row(s) without a readable date skipped' : '') + '. Revenue and payouts are updated.', 'ok');
+      btn.disabled = false;
+    }).withFailureHandler(function (e) { say(e.message, 'err'); btn.disabled = false; })
+      .DS_importCsv(text, { store: $('store').value, dateCol: $('dateCol').value, amountCol: $('amountCol').value, format: $('format').value });
+  });
+</script>
+</body>
+</html>
