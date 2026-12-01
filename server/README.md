@@ -1,0 +1,93 @@
+# dioba.app API
+
+A small server program behind dioba.app that stores:
+
+- **Sign-ups** from `reserve.html` (founding spots) and `sheet.html` (the free Google Sheet), replacing the Google Forms.
+- **Dioba Sync licence keys**, for when Sync becomes paid. The sheet will check its licence once a day, sending only the key and the sheet's ID.
+
+It is one Python file (`dioba_api.py`) using only Python's standard library and SQLite: nothing to install with pip or npm.
+nginx keeps serving the website; it only passes `/api/` and `/admin` to this program on `127.0.0.1:8787`.
+
+| Part | Where on the server |
+|---|---|
+| Program | `/opt/dioba-api/dioba_api.py` |
+| Database | `/var/lib/dioba-api/dioba.db` (outside the website folder, readable only by the `dioba-api` user) |
+| Service | `dioba-api` (systemd), restarts by itself if it stops |
+
+## Install (once)
+
+Until the API answers on `/api/health`, the site's buttons keep going to the Google Forms (`FALLBACK_LINKS` in `assets/site.js`), so nothing breaks while you set this up.
+
+1. Get the latest repo on the server (as you do now), then run:
+
+   ```
+   sudo sh server/install.sh
+   ```
+
+   It checks Python and SQLite, creates a `dioba-api` system user, copies the program, and starts the service.
+2. Open the nginx config for dioba.app (usually in `/etc/nginx/sites-available/`) and paste the lines from
+   `server/dioba-api.nginx.conf` inside its HTTPS `server { ... }` block. Then:
+
+   ```
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+3. Set the admin password (12+ characters):
+
+   ```
+   sudo -u dioba-api python3 /opt/dioba-api/dioba_api.py set-password --db /var/lib/dioba-api/dioba.db
+   ```
+
+4. Run `sudo dioba-update-site` so the website gets the new forms.
+5. Check: `https://dioba.app/api/health` says `ok`, then send yourself a test reservation and see it on
+   `https://dioba.app/admin` (user `admin`). Delete it there afterwards.
+6. Put the Google Sheet's copy link in `assets/site.js` (`sheetCopy`), so people get it after the form.
+
+## Update
+
+After pulling a new version: `sudo sh server/install.sh` again. It replaces the program and restarts it; the database stays.
+
+## Admin page
+
+`https://dioba.app/admin`, user `admin`:
+
+- **Gate**: the plan's first check, "yes" to €99 a year: 10 answers from at least 7 different studios.
+- **Founding spot reservations** and **Google Sheet requests**, newest first, with **Delete** (for GDPR erasure requests).
+- **Download sign-ups (CSV)**.
+- **Dioba Sync licences**: create a key (`DIOBA-XXXX-XXXX-XXXX-XXXX`), revoke or restore it, and see how many sheets use it and when it last checked in.
+
+Ten wrong passwords from one address lock it out for 15 minutes. Admin forms carry a token, so other sites can't submit them.
+
+## Backups
+
+The database is one file. A safe copy while it runs:
+
+```
+sudo -u dioba-api sqlite3 /var/lib/dioba-api/dioba.db ".backup /var/lib/dioba-api/backup-$(date +%F).db"
+```
+
+Or export the sign-ups: `sudo -u dioba-api python3 /opt/dioba-api/dioba_api.py export --db /var/lib/dioba-api/dioba.db > signups.csv`.
+
+## Privacy
+
+- IP addresses are not stored with sign-ups. They are only kept in memory for an hour to limit spam (8 sign-ups per address per hour) and failed admin logins.
+- The program logs only the method and path of each request, never form contents.
+- A hidden form field catches bots; their sign-ups look successful but are never saved.
+- The same email on the same form updates the earlier answer instead of adding a duplicate.
+
+## API
+
+| Route | What it does |
+|---|---|
+| `POST /api/signup` | Fields: `kind` (`reserve` or `sheet`), `email`, `name`, `studio`, `game`, `on_steam` (`yes`/`soon`/`no`), `team_size`, `pay99` (`yes`/`maybe`/`no`, required for `reserve`), `note`, `updates`. JSON in and out, or a normal form post that redirects to `/thanks.html` |
+| `POST /api/licence/check` | JSON `{"key": "DIOBA-...", "sheet": "<spreadsheet id>"}` → `{"valid": true, "plan": "...", "expires_at": ""}` or `{"valid": false, "reason": "unknown" / "revoked" / "expired"}` |
+| `GET /api/health` | `ok` |
+
+## Local testing
+
+```
+python3 server/dioba_api.py serve --port 8788 --db ./dev.db --static .
+python3 server/dioba_api.py set-password --db ./dev.db
+```
+
+Then open `http://localhost:8788/reserve.html` and `http://localhost:8788/admin`. Tests: `python3 tests/api_test.py`.

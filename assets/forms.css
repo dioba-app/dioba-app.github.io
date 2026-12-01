@@ -1,0 +1,30 @@
+/* Sign-up pages (reserve.html, sheet.html, thanks.html). Uses the tokens in tokens.css. */
+.form-page { display: grid; grid-template-columns: 1fr 1.1fr; gap: var(--s-8); align-items: start; padding: var(--s-7) 0 var(--s-9); }
+.form-intro .h1 { margin-bottom: var(--s-4); }
+.form-facts { margin: var(--s-5) 0 0; padding-left: 1.1rem; color: var(--ink-soft); }
+.form-facts li { padding: 3px 0; }
+.form { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-6); }
+.form .f { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: var(--t-small); border: 0; padding: 0; margin: 0; min-width: 0; }
+.form .f input, .form .f textarea { font-weight: 400; font-size: 1rem; width: 100%; }
+.form textarea { font: inherit; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-2) var(--s-3); resize: vertical; }
+.form .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+.form .narrow input { max-width: 8rem; }
+.form .opt { font-weight: 400; color: var(--ink-soft); }
+.form legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
+.form .choice, .form .check { display: flex; align-items: center; gap: var(--s-2); font-weight: 400; font-size: 1rem; min-height: 32px; cursor: pointer; }
+.form .choice input, .form .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.form .hint { margin: 2px 0 0; font-weight: 400; color: var(--ink-soft); font-size: var(--t-small); }
+.form button { align-self: flex-start; }
+.form-status { margin: 0; min-height: 1.5em; font-size: var(--t-small); color: var(--ink-soft); }
+.form-status.err { color: var(--error); font-weight: 600; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.thanks { display: block; max-width: 40rem; }
+.thanks .h1 { margin-bottom: var(--s-4); }
+.thanks .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-6) 0 var(--s-5); }
+@media (max-width: 860px) {
+  .form-page { grid-template-columns: 1fr; gap: var(--s-6); padding: var(--s-6) 0 var(--s-8); }
+}
+@media (max-width: 520px) {
+  .form { padding: var(--s-4); }
+  .form .f2 { grid-template-columns: 1fr; }
+}

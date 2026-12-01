@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get the free Google Sheet | Dioba</title>
+<link rel="canonical" href="https://dioba.app/sheet.html">
+<meta name="description" content="The free Dioba rev-share calculator as a Google Sheet: splits, recoupment, caps and a statement for every person.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#1A2740">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/forms.css">
+<script src="assets/site.js"></script>
+<script src="assets/forms.js" defer></script>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="calculator/">Calculator</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="reserve.html">Join the beta</a>
+    </nav>
+  </header>
+
+  <main class="form-page">
+    <div class="form-intro">
+      <h1 class="h1">Get the free Google Sheet</h1>
+      <p class="lead">The same rules as the web calculator, as a spreadsheet you own: splits, recoupment, caps and a statement for every person.</p>
+      <ul class="form-facts">
+        <li>Works in Google Sheets, Excel and LibreOffice.</li>
+        <li>You get the link on the next page.</li>
+        <li>Your email stays on dioba.app's server. See the <a href="privacy.html">privacy policy</a>.</li>
+      </ul>
+    </div>
+
+    <form class="card form" method="post" action="/api/signup" data-signup data-thanks="thanks.html?for=sheet" novalidate>
+      <input type="hidden" name="kind" value="sheet">
+      <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+      <label class="f">Email <input type="email" name="email" required autocomplete="email" maxlength="254"></label>
+      <div class="f2">
+        <label class="f">Your name <span class="opt">optional</span><input name="name" autocomplete="name" maxlength="120"></label>
+        <label class="f">Studio or team <span class="opt">optional</span><input name="studio" autocomplete="organization" maxlength="120"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="updates" value="1" checked> Email me when the sheet gets an update (a few times a year)</label>
+
+      <button class="btn btn-primary" type="submit">Get the Google Sheet</button>
+      <p class="form-status" data-status role="status" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <footer class="site-footer">
+    <nav aria-label="Footer">
+      <a href="./">Home</a>
+      <a href="calculator/">Calculator</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
+    </nav>
+    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+  </footer>
+</div>
+</body>
+</html>

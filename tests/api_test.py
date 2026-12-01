@@ -1,0 +1,231 @@
+"""Tests for server/dioba_api.py against a real server on a random port. Run: python3 tests/api_test.py"""
+import base64
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'server'))
+import dioba_api  # noqa: E402
+
+SITE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
+
+class ApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = os.path.join(cls.tmp.name, 'test.db')
+        cls.srv, cls.app = dioba_api.make_server(cls.db, port=0, static_dir=SITE)
+        cls.base = 'http://127.0.0.1:%d' % cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.ip_n = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.tmp.cleanup()
+
+    def ip(self):
+        ApiTest.ip_n += 1
+        return '10.0.0.%d' % ApiTest.ip_n
+
+    def req(self, method, path, data=None, json_body=None, headers=None, ip=None, auth=None):
+        h = {'X-Real-IP': ip or self.ip()}
+        h.update(headers or {})
+        body = None
+        if json_body is not None:
+            body = json.dumps(json_body).encode()
+            h.setdefault('Content-Type', 'application/json')
+            h.setdefault('Accept', 'application/json')
+        elif data is not None:
+            body = (data if isinstance(data, bytes) else urllib.parse.urlencode(data).encode())
+            h.setdefault('Content-Type', 'application/x-www-form-urlencoded')
+        if auth:
+            h['Authorization'] = 'Basic ' + base64.b64encode(auth.encode()).decode()
+        r = urllib.request.Request(self.base + path, data=body, headers=h, method=method)
+        try:
+            resp = opener.open(r, timeout=10)
+            return resp.status, resp.read().decode('utf-8'), dict(resp.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode('utf-8'), dict(e.headers)
+
+    def reserve(self, email, studio='Moth Games', pay='yes', **extra):
+        b = {'kind': 'reserve', 'email': email, 'studio': studio, 'pay99': pay}
+        b.update(extra)
+        return self.req('POST', '/api/signup', json_body=b)
+
+    # ------------------------------------------------------------ sign-ups
+
+    def test_01_health_and_static(self):
+        self.assertEqual(self.req('GET', '/api/health')[:2], (200, 'ok'))
+        s, body, h = self.req('GET', '/reserve.html')
+        self.assertEqual(s, 200)
+        self.assertIn('Reserve a founding spot', body)
+        self.assertEqual(self.req('GET', '/../server/dioba_api.py')[0], 404)
+        self.assertEqual(self.req('GET', '/%2e%2e/%2e%2e/etc/passwd')[0], 404)
+
+    def test_02_reserve_is_stored_and_updates_instead_of_duplicating(self):
+        s, body, _ = self.reserve('Ana@Example.com', on_steam='yes', team_size='4', note='Hi')
+        self.assertEqual(s, 200)
+        self.assertEqual(json.loads(body), {'ok': True, 'result': 'new'})
+        s, body, _ = self.reserve('ana@example.com', pay='maybe')
+        self.assertEqual(json.loads(body)['result'], 'updated')
+        rows = self.app.store.signups('reserve')
+        ana = [r for r in rows if r['email'] == 'ana@example.com']
+        self.assertEqual(len(ana), 1)
+        self.assertEqual(ana[0]['pay99'], 'maybe')
+
+    def test_03_validation(self):
+        for body, msg in [({'kind': 'reserve', 'email': 'not-an-email', 'studio': 'X', 'pay99': 'yes'}, 'valid email'),
+                          ({'kind': 'reserve', 'email': 'a@b.co', 'pay99': 'yes'}, 'studio'),
+                          ({'kind': 'reserve', 'email': 'a@b.co', 'studio': 'X'}, '€99'),
+                          ({'kind': 'reserve', 'email': 'a@b.co', 'studio': 'X', 'pay99': 'yes', 'team_size': 'four'}, 'number'),
+                          ({'kind': 'admin', 'email': 'a@b.co'}, 'Unknown form')]:
+            s, out, _ = self.req('POST', '/api/signup', json_body=body)
+            self.assertEqual(s, 400, body)
+            self.assertIn(msg, json.loads(out)['error'])
+
+    def test_04_honeypot_looks_like_success_but_saves_nothing(self):
+        before = len(self.app.store.signups())
+        s, out, _ = self.req('POST', '/api/signup', json_body={'kind': 'sheet', 'email': 'bot@spam.com', 'website': 'http://spam'})
+        self.assertEqual((s, json.loads(out)['ok']), (200, True))
+        self.assertEqual(len(self.app.store.signups()), before)
+
+    def test_05_plain_form_post_redirects_to_thanks(self):
+        s, _, h = self.req('POST', '/api/signup', data={'kind': 'sheet', 'email': 'ivo@example.com', 'updates': '1'})
+        self.assertEqual(s, 303)
+        self.assertEqual(h['Location'], '/thanks.html?for=sheet')
+        row = [r for r in self.app.store.signups('sheet') if r['email'] == 'ivo@example.com'][0]
+        self.assertEqual(row['updates'], 1)
+        s, body, _ = self.req('POST', '/api/signup', data={'kind': 'reserve', 'email': 'x'})
+        self.assertEqual(s, 400)
+        self.assertIn('valid email', body)
+        self.assertIn('/reserve.html', body)
+
+    def test_06_rate_limit_per_ip(self):
+        ip = self.ip()
+        codes = [self.req('POST', '/api/signup', json_body={'kind': 'sheet', 'email': 'r%d@example.com' % i}, ip=ip)[0] for i in range(10)]
+        self.assertEqual(codes[:8], [200] * 8)
+        self.assertEqual(codes[8:], [429, 429])
+
+    def test_07_bad_and_oversized_bodies(self):
+        self.assertEqual(self.req('POST', '/api/signup', data=b'{not json', headers={'Content-Type': 'application/json'})[0], 400)
+        self.assertEqual(self.req('POST', '/api/signup', data=b'x' * (dioba_api.MAX_BODY + 1))[0], 400)
+
+    # ------------------------------------------------------------ admin
+
+    def test_10_admin_is_off_until_a_password_is_set(self):
+        self.assertEqual(self.req('GET', '/admin')[0], 503)
+
+    def test_11_admin_login_gate_and_lockout(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        s, _, h = self.req('GET', '/admin')
+        self.assertEqual(s, 401)
+        self.assertIn('Basic', h['WWW-Authenticate'])
+        self.assertEqual(self.req('GET', '/admin', auth='admin:wrong')[0], 401)
+        # gate numbers: 3 studios say yes (2 rows from the same studio), 1 maybe
+        self.reserve('g1@example.com', studio='Alpha'); self.reserve('g2@example.com', studio='alpha ')
+        self.reserve('g3@example.com', studio='Beta'); self.reserve('g4@example.com', studio='Gamma', pay='maybe')
+        g = self.app.store.gate()
+        s, body, h = self.req('GET', '/admin', auth='admin:correct horse battery')
+        self.assertEqual(s, 200)
+        self.assertEqual(h['Cache-Control'], 'no-store')
+        self.assertIn('&quot;Yes&quot; answers', body)
+        self.assertIn('<td class="n">%d</td>' % g['yes'], body)
+        self.assertIn('<td class="n">%d</td>' % g['studios'], body)
+        # lockout after 10 wrong passwords from one address
+        ip = self.ip()
+        for _ in range(10):
+            self.req('GET', '/admin', auth='admin:nope', ip=ip)
+        self.assertEqual(self.req('GET', '/admin', auth='admin:correct horse battery', ip=ip)[0], 429)
+
+    def test_12_gate_counts_studios_once(self):
+        store = dioba_api.Store(os.path.join(self.tmp.name, 'gate.db'))
+        for i, studio in enumerate(['Alpha', 'alpha ', 'Beta', '']):
+            store.save_signup({'kind': 'reserve', 'email': 'p%d@x.com' % i, 'name': '', 'studio': studio.strip(), 'game': '',
+                               'on_steam': 'yes', 'team_size': '', 'pay99': 'yes', 'note': '', 'updates': 1})
+        g = store.gate()
+        self.assertEqual((g['yes'], g['studios'], g['on_steam']), (4, 3, 4))
+
+    def test_13_admin_forms_need_the_token(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        auth = 'admin:correct horse battery'
+        self.reserve('delete.me@example.com')
+        sid = [r for r in self.app.store.signups() if r['email'] == 'delete.me@example.com'][0]['id']
+        self.assertEqual(self.req('POST', '/admin/signups/delete', data={'id': sid}, auth=auth)[0], 403)
+        self.assertEqual(self.req('POST', '/admin/signups/delete', data={'id': sid, 'token': self.app.form_token()}, auth=auth,
+                                  headers={'Origin': 'https://evil.example'})[0], 403)
+        s, _, h = self.req('POST', '/admin/signups/delete', data={'id': sid, 'token': self.app.form_token()}, auth=auth)
+        self.assertEqual((s, h['Location']), (303, '/admin?done=deleted'))
+        self.assertFalse([r for r in self.app.store.signups() if r['email'] == 'delete.me@example.com'])
+        self.assertEqual(self.req('POST', '/admin/signups/delete', data={'id': 1, 'token': self.app.form_token()})[0], 401)
+
+    def test_14_export_csv_is_formula_safe(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        self.req('POST', '/api/signup', json_body={'kind': 'sheet', 'email': 'csv@example.com', 'name': '=HYPERLINK("x")'})
+        s, body, h = self.req('GET', '/admin/export.csv', auth='admin:correct horse battery')
+        self.assertEqual(s, 200)
+        self.assertIn('attachment', h['Content-Disposition'])
+        self.assertIn('\'=HYPERLINK', body)
+        self.assertNotIn(',=HYPERLINK', body)
+
+    def test_15_admin_page_escapes_what_people_typed(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        self.reserve('xss@example.com', studio='<script>alert(1)</script>', note='"><img src=x onerror=alert(1)>')
+        body = self.req('GET', '/admin', auth='admin:correct horse battery')[1]
+        self.assertNotIn('<script>alert(1)</script>', body)
+        self.assertNotIn('<img src=x', body)
+        self.assertIn('&lt;script&gt;', body)
+
+    # ------------------------------------------------------------ licences
+
+    def test_20_licences_create_check_revoke_expire(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        auth, tok = 'admin:correct horse battery', self.app.form_token()
+        s, _, h = self.req('POST', '/admin/licences/create', data={'token': tok, 'email': 'studio@example.com', 'studio': 'Moth', 'plan': 'founding', 'expires_at': ''}, auth=auth)
+        self.assertEqual(s, 303)
+        key = urllib.parse.unquote(re.search(r'key=([^&]+)', h['Location']).group(1))
+        self.assertRegex(key, r'^DIOBA(-[A-HJ-NP-Z2-9]{4}){4}$')
+        sheet = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'
+        s, out, _ = self.req('POST', '/api/licence/check', json_body={'key': key.lower(), 'sheet': sheet})
+        self.assertEqual(json.loads(out), {'valid': True, 'plan': 'founding', 'expires_at': ''})
+        self.req('POST', '/api/licence/check', json_body={'key': key, 'sheet': sheet})
+        lic = [l for l in self.app.store.licences() if l['key'] == key][0]
+        self.assertEqual(lic['sheets'], 1)
+        self.req('POST', '/admin/licences/revoke', data={'token': tok, 'key': key}, auth=auth)
+        self.assertEqual(json.loads(self.req('POST', '/api/licence/check', json_body={'key': key, 'sheet': sheet})[1]), {'valid': False, 'reason': 'revoked'})
+        self.req('POST', '/admin/licences/restore', data={'token': tok, 'key': key}, auth=auth)
+        self.assertTrue(json.loads(self.req('POST', '/api/licence/check', json_body={'key': key, 'sheet': sheet})[1])['valid'])
+        old = self.app.store.create_licence('old@example.com', '', 'indie', '2020-01-01', '')
+        self.assertEqual(json.loads(self.req('POST', '/api/licence/check', json_body={'key': old, 'sheet': sheet})[1])['reason'], 'expired')
+        self.assertEqual(json.loads(self.req('POST', '/api/licence/check', json_body={'key': 'DIOBA-AAAA-AAAA-AAAA-AAAA', 'sheet': sheet})[1])['reason'], 'unknown')
+        self.assertEqual(self.req('POST', '/api/licence/check', json_body={'key': 'nope', 'sheet': sheet})[0], 400)
+        self.assertEqual(self.req('POST', '/admin/licences/create', data={'token': tok, 'email': 'bad', 'plan': 'founding'}, auth=auth)[0], 400)
+        body = self.req('GET', '/admin', auth=auth)[1]
+        self.assertIn(key, body)
+
+    def test_21_passwords_hash_and_verify(self):
+        h = dioba_api.hash_password('secret-password-1')
+        self.assertTrue(dioba_api.verify_password('secret-password-1', h))
+        self.assertFalse(dioba_api.verify_password('secret-password-2', h))
+        self.assertFalse(dioba_api.verify_password('x', 'garbage'))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1)

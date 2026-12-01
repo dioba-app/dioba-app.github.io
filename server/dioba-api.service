@@ -1,0 +1,26 @@
+[Unit]
+Description=dioba.app API (sign-ups, admin page, Dioba Sync licences)
+After=network.target
+
+[Service]
+Type=simple
+User=dioba-api
+Group=dioba-api
+ExecStart=/usr/bin/python3 /opt/dioba-api/dioba_api.py serve --host 127.0.0.1 --port 8787 --db /var/lib/dioba-api/dioba.db
+Restart=on-failure
+RestartSec=3
+
+# The service can only write its own database folder
+StateDirectory=dioba-api
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

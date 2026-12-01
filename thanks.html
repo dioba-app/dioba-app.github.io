@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thank you | Dioba</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+<meta name="theme-color" content="#1A2740">
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/forms.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="calculator/">Calculator</a>
+    </nav>
+  </header>
+
+  <main class="form-page thanks">
+    <section id="thanks-reserve">
+      <h1 class="h1">Your founding spot is reserved</h1>
+      <p class="lead">Thank you. We'll email you when your beta spot is ready, with a copy of the Dioba Sync sheet and a short guide to connecting Steam.</p>
+      <p>Questions in the meantime: <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+      <div class="actions"><a class="btn btn-primary" href="calculator/">Open the free calculator</a><a class="btn" href="./">Back to the homepage</a></div>
+    </section>
+    <section id="thanks-sheet" hidden>
+      <h1 class="h1">Here's your Google Sheet</h1>
+      <p class="lead">Open it and choose <b>File &gt; Make a copy</b>, so the sheet is yours and only you can see your numbers.</p>
+      <div class="actions"><a class="btn btn-primary" data-link="sheetCopy" href="mailto:hello@dioba.app?subject=Google%20Sheet">Open the Google Sheet</a><a class="btn" href="calculator/">Use the web calculator instead</a></div>
+      <p class="small">Want it automated? <a href="reserve.html">Reserve a founding spot in Dioba Sync</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <nav aria-label="Footer">
+      <a href="./">Home</a>
+      <a href="calculator/">Calculator</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
+    </nav>
+    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+  </footer>
+</div>
+<script>
+  if (/[?&]for=sheet\b/.test(location.search)) {
+    document.getElementById('thanks-reserve').hidden = true;
+    document.getElementById('thanks-sheet').hidden = false;
+    document.title = 'Your Google Sheet | Dioba';
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reserve a founding spot | Dioba</title>
+<link rel="canonical" href="https://dioba.app/reserve.html">
+<meta name="description" content="Reserve one of 10 founding spots in Dioba Sync: free during the beta, then €99 a year locked for life.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#1A2740">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/forms.css">
+<script src="assets/site.js"></script>
+<script src="assets/forms.js" defer></script>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="calculator/">Calculator</a>
+    </nav>
+  </header>
+
+  <main class="form-page">
+    <div class="form-intro">
+      <h1 class="h1">Reserve a founding spot</h1>
+      <p class="lead">Dioba Sync imports your Steam sales every day and keeps everyone's statement up to date. It's free during the beta. The first 10 founding studios then pay €99 a year, locked for life.</p>
+      <ul class="form-facts">
+        <li>Takes a minute. Nothing is charged now.</li>
+        <li>We'll email you when your beta spot is ready.</li>
+        <li>Your answers stay on dioba.app's server. See the <a href="privacy.html">privacy policy</a>.</li>
+      </ul>
+    </div>
+
+    <form class="card form" method="post" action="/api/signup" data-signup data-thanks="thanks.html?for=reserve" novalidate>
+      <input type="hidden" name="kind" value="reserve">
+      <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+      <label class="f">Email <input type="email" name="email" required autocomplete="email" maxlength="254"></label>
+      <div class="f2">
+        <label class="f">Your name <span class="opt">optional</span><input name="name" autocomplete="name" maxlength="120"></label>
+        <label class="f">Studio or team <input name="studio" required autocomplete="organization" maxlength="120"></label>
+      </div>
+      <label class="f">Game <span class="opt">optional, a name or Steam link</span><input name="game" maxlength="200"></label>
+
+      <fieldset class="f">
+        <legend>Is it earning on Steam now?</legend>
+        <label class="choice"><input type="radio" name="on_steam" value="yes"> Yes</label>
+        <label class="choice"><input type="radio" name="on_steam" value="soon"> Launching soon</label>
+        <label class="choice"><input type="radio" name="on_steam" value="no"> No</label>
+      </fieldset>
+
+      <label class="f narrow">People on the revenue share <span class="opt">optional</span><input name="team_size" inputmode="numeric" pattern="[0-9]*" maxlength="4"></label>
+
+      <fieldset class="f">
+        <legend>Would you pay €99 a year, locked for life, once it's ready?</legend>
+        <label class="choice"><input type="radio" name="pay99" value="yes" required> Yes</label>
+        <label class="choice"><input type="radio" name="pay99" value="maybe"> Maybe</label>
+        <label class="choice"><input type="radio" name="pay99" value="no"> No</label>
+        <p class="hint">An honest answer helps more than a polite one. Nothing is charged now.</p>
+      </fieldset>
+
+      <label class="f">Anything else? <span class="opt">optional</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>
+      <input type="hidden" name="updates" value="1">
+
+      <button class="btn btn-primary" type="submit">Reserve my spot</button>
+      <p class="form-status" data-status role="status" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <footer class="site-footer">
+    <nav aria-label="Footer">
+      <a href="./">Home</a>
+      <a href="calculator/">Calculator</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
+    </nav>
+    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+  </footer>
+</div>
+</body>
+</html>

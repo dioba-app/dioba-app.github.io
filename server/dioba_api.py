@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""
+dioba.app API: sign-ups, the private admin page and Dioba Sync licence keys.
+
+Python standard library only (no packages to install). Runs behind nginx on 127.0.0.1.
+
+  python3 dioba_api.py serve [--port 8787] [--db PATH] [--static DIR]
+  python3 dioba_api.py set-password [--db PATH]
+  python3 dioba_api.py export [--db PATH]          (all sign-ups as CSV on stdout)
+
+Routes
+  POST /api/signup            reserve a founding spot, or ask for the Google Sheet
+  POST /api/licence/check     the Dioba Sync sheet checks its licence (sends only the key and the sheet's ID)
+  GET  /api/health            "ok"
+  GET  /admin                 private admin page (password)
+  GET  /admin/export.csv      sign-ups as CSV (password)
+  POST /admin/...             delete a sign-up, create / revoke / restore a licence (password + form token)
+
+--static DIR also serves the website's files (for local testing; in production nginx serves them).
+"""
+
+import argparse
+import base64
+import csv
+import datetime as dt
+import getpass
+import hashlib
+import hmac
+import html
+import io
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+import urllib.parse
+from contextlib import contextmanager
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DEFAULT_DB = os.environ.get('DIOBA_DB', '/var/lib/dioba-api/dioba.db')
+MAX_BODY = 16 * 1024
+EMAIL_RE = re.compile(r'^[^@\s<>"]{1,64}@[^@\s<>"]{1,255}\.[A-Za-z]{2,}$')
+KINDS = {'reserve': 'Founding spot', 'sheet': 'Google Sheet'}
+PAY99 = ('yes', 'maybe', 'no')
+ON_STEAM = ('yes', 'soon', 'no')
+PLANS = ('founding', 'indie', 'studio', 'publisher')
+KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O or 1/I
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS signups (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('reserve', 'sheet')),
+  email TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  studio TEXT NOT NULL DEFAULT '',
+  game TEXT NOT NULL DEFAULT '',
+  on_steam TEXT NOT NULL DEFAULT '',
+  team_size TEXT NOT NULL DEFAULT '',
+  pay99 TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  updates INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (kind, email)
+);
+CREATE TABLE IF NOT EXISTS licences (
+  key TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  studio TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+  expires_at TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS licence_sheets (
+  key TEXT NOT NULL,
+  sheet_id TEXT NOT NULL,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  checks INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (key, sheet_id)
+);
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+# ---------------------------------------------------------------- database
+
+class Store:
+    def __init__(self, path):
+        self.path = path
+        d = os.path.dirname(os.path.abspath(path))
+        os.makedirs(d, exist_ok=True)
+        self.lock = threading.Lock()
+        with self.db() as c:
+            c.executescript(SCHEMA)
+            if not self.setting(c, 'secret'):
+                c.execute('INSERT INTO settings VALUES (?, ?)', ('secret', secrets.token_hex(32)))
+
+    @contextmanager
+    def db(self):
+        """A connection that commits on success and is always closed."""
+        c = self.connect()
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+        finally:
+            c.close()
+
+    def connect(self):
+        c = sqlite3.connect(self.path, timeout=10)
+        c.row_factory = sqlite3.Row
+        c.execute('PRAGMA journal_mode=WAL')
+        c.execute('PRAGMA foreign_keys=ON')
+        return c
+
+    @staticmethod
+    def setting(c, name):
+        r = c.execute('SELECT value FROM settings WHERE name = ?', (name,)).fetchone()
+        return r['value'] if r else None
+
+    def get_setting(self, name):
+        with self.db() as c:
+            return self.setting(c, name)
+
+    def set_setting(self, name, value):
+        with self.lock, self.db() as c:
+            c.execute('INSERT INTO settings VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', (name, value))
+
+    # sign-ups
+    def save_signup(self, s):
+        """Insert, or update the same person's earlier answer to the same form. Returns 'new' or 'updated'."""
+        t = now()
+        with self.lock, self.db() as c:
+            old = c.execute('SELECT id FROM signups WHERE kind = ? AND email = ?', (s['kind'], s['email'])).fetchone()
+            if old:
+                c.execute("""UPDATE signups SET name=?, studio=?, game=?, on_steam=?, team_size=?, pay99=?, note=?, updates=?, updated_at=?
+                             WHERE id=?""", (s['name'], s['studio'], s['game'], s['on_steam'], s['team_size'], s['pay99'],
+                                             s['note'], s['updates'], t, old['id']))
+                return 'updated'
+            c.execute("""INSERT INTO signups (kind, email, name, studio, game, on_steam, team_size, pay99, note, updates, created_at, updated_at)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (s['kind'], s['email'], s['name'], s['studio'], s['game'], s['on_steam'], s['team_size'], s['pay99'],
+                       s['note'], s['updates'], t, t))
+            return 'new'
+
+    def signups(self, kind=None):
+        with self.db() as c:
+            if kind:
+                return [dict(r) for r in c.execute('SELECT * FROM signups WHERE kind = ? ORDER BY created_at DESC, id DESC', (kind,))]
+            return [dict(r) for r in c.execute('SELECT * FROM signups ORDER BY created_at DESC, id DESC')]
+
+    def delete_signup(self, sid):
+        with self.lock, self.db() as c:
+            return c.execute('DELETE FROM signups WHERE id = ?', (sid,)).rowcount
+
+    def gate(self):
+        """The 'yes to €99 a year' check from the plan: 10 yes answers from at least 7 different studios."""
+        with self.db() as c:
+            rows = c.execute("SELECT studio, email FROM signups WHERE kind = 'reserve' AND pay99 = 'yes'").fetchall()
+            total = c.execute("SELECT COUNT(*) FROM signups WHERE kind = 'reserve'").fetchone()[0]
+            maybe = c.execute("SELECT COUNT(*) FROM signups WHERE kind = 'reserve' AND pay99 = 'maybe'").fetchone()[0]
+            steam = c.execute("SELECT COUNT(*) FROM signups WHERE kind = 'reserve' AND on_steam = 'yes'").fetchone()[0]
+            sheet = c.execute("SELECT COUNT(*) FROM signups WHERE kind = 'sheet'").fetchone()[0]
+        studios = {(r['studio'].strip().lower() or r['email'].lower()) for r in rows}
+        return {'yes': len(rows), 'studios': len(studios), 'maybe': maybe, 'reservations': total, 'on_steam': steam, 'sheet': sheet}
+
+    # licences
+    def create_licence(self, email, studio, plan, expires_at, note):
+        key = 'DIOBA-' + '-'.join(''.join(secrets.choice(KEY_ALPHABET) for _ in range(4)) for _ in range(4))
+        with self.lock, self.db() as c:
+            c.execute('INSERT INTO licences (key, email, studio, plan, expires_at, note, created_at) VALUES (?,?,?,?,?,?,?)',
+                      (key, email, studio, plan, expires_at, note, now()))
+        return key
+
+    def set_licence_status(self, key, status):
+        with self.lock, self.db() as c:
+            return c.execute('UPDATE licences SET status = ? WHERE key = ?', (status, key)).rowcount
+
+    def licences(self):
+        with self.db() as c:
+            out = []
+            for r in c.execute('SELECT * FROM licences ORDER BY created_at DESC'):
+                d = dict(r)
+                s = c.execute('SELECT COUNT(*) AS n, MAX(last_seen) AS last FROM licence_sheets WHERE key = ?', (r['key'],)).fetchone()
+                d['sheets'] = s['n']
+                d['last_seen'] = s['last'] or ''
+                out.append(d)
+            return out
+
+    def check_licence(self, key, sheet_id):
+        with self.lock, self.db() as c:
+            r = c.execute('SELECT * FROM licences WHERE key = ?', (key,)).fetchone()
+            if not r:
+                return {'valid': False, 'reason': 'unknown'}
+            t = now()
+            c.execute("""INSERT INTO licence_sheets (key, sheet_id, first_seen, last_seen, checks) VALUES (?,?,?,?,1)
+                         ON CONFLICT(key, sheet_id) DO UPDATE SET last_seen = excluded.last_seen, checks = checks + 1""",
+                      (key, sheet_id, t, t))
+            if r['status'] != 'active':
+                return {'valid': False, 'reason': 'revoked'}
+            if r['expires_at'] and r['expires_at'] < t[:10]:
+                return {'valid': False, 'reason': 'expired', 'expires_at': r['expires_at']}
+            return {'valid': True, 'plan': r['plan'], 'expires_at': r['expires_at']}
+
+
+# ---------------------------------------------------------------- passwords
+
+def hash_password(pw, salt=None, rounds=310000):
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), salt, rounds)
+    return 'pbkdf2_sha256$%d$%s$%s' % (rounds, base64.b64encode(salt).decode(), base64.b64encode(h).decode())
+
+
+def verify_password(pw, stored):
+    try:
+        algo, rounds, salt, h = stored.split('$')
+        if algo != 'pbkdf2_sha256':
+            return False
+        calc = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), base64.b64decode(salt), int(rounds))
+        return hmac.compare_digest(calc, base64.b64decode(h))
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- limits
+
+class RateLimit:
+    """In-memory, per IP. Nothing about visitors is written to disk."""
+    def __init__(self, limit, window):
+        self.limit, self.window, self.hits, self.lock = limit, window, {}, threading.Lock()
+
+    def hit(self, ip):
+        t = time.time()
+        with self.lock:
+            q = [x for x in self.hits.get(ip, []) if t - x < self.window]
+            q.append(t)
+            self.hits[ip] = q
+            if len(self.hits) > 10000:   # keep memory bounded
+                self.hits = {k: v for k, v in self.hits.items() if v and t - v[-1] < self.window}
+            return len(q) <= self.limit
+
+    def blocked(self, ip):
+        t = time.time()
+        with self.lock:
+            return len([x for x in self.hits.get(ip, []) if t - x < self.window]) >= self.limit
+
+
+# ---------------------------------------------------------------- validation
+
+def clean(v, n):
+    v = (v or '').replace('\r', ' ').replace('\n', ' ').strip()
+    return v[:n]
+
+
+def parse_signup(f):
+    """Returns (signup, error). f is a dict of single string values."""
+    if f.get('website'):                       # honeypot: people never see this field
+        return None, 'spam'
+    kind = f.get('kind', '')
+    if kind not in KINDS:
+        return None, 'Unknown form.'
+    email = clean(f.get('email'), 254).lower()
+    if not EMAIL_RE.match(email):
+        return None, 'Please enter a valid email address.'
+    s = {
+        'kind': kind, 'email': email,
+        'name': clean(f.get('name'), 120), 'studio': clean(f.get('studio'), 120), 'game': clean(f.get('game'), 200),
+        'on_steam': f.get('on_steam', '') if f.get('on_steam', '') in ON_STEAM else '',
+        'team_size': clean(f.get('team_size'), 10), 'pay99': f.get('pay99', '') if f.get('pay99', '') in PAY99 else '',
+        'note': clean(f.get('note'), 1000), 'updates': 1 if f.get('updates') in ('1', 'on', 'true', 'yes') else 0,
+    }
+    if s['team_size'] and not s['team_size'].isdigit():
+        return None, 'People on the revenue share should be a number.'
+    if kind == 'reserve':
+        if not s['studio']:
+            return None, 'Please enter your studio or team name.'
+        if not s['pay99']:
+            return None, 'Please answer the question about the €99 founding price.'
+    return s, None
+
+
+def csv_cell(v):
+    """Stops spreadsheet apps from running a cell as a formula."""
+    v = '' if v is None else str(v)
+    return "'" + v if v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
+
+
+# ---------------------------------------------------------------- admin page
+
+def esc(v):
+    return html.escape('' if v is None else str(v), quote=True)
+
+
+def admin_page(store, token, notice=''):
+    g = store.gate()
+    res, sheet, lic = store.signups('reserve'), store.signups('sheet'), store.licences()
+
+    def gate_row(label, have, target, ok):
+        return ('<tr><td>%s</td><td class="n">%s</td><td>%s</td><td class="%s">%s</td></tr>'
+                % (esc(label), esc(have), esc(target), 'ok' if ok else 'no', 'Passed' if ok else 'Not yet'))
+
+    def del_form(sid):
+        return ('<form method="post" action="/admin/signups/delete" onsubmit="return confirm(\'Delete this person\\\'s answers? This cannot be undone.\')">'
+                '<input type="hidden" name="token" value="%s"><input type="hidden" name="id" value="%d">'
+                '<button class="link danger" type="submit">Delete</button></form>' % (esc(token), sid))
+
+    def lic_form(key, action, label):
+        return ('<form method="post" action="/admin/licences/%s"><input type="hidden" name="token" value="%s">'
+                '<input type="hidden" name="key" value="%s"><button class="link" type="submit">%s</button></form>'
+                % (action, esc(token), esc(key), esc(label)))
+
+    pay_label = {'yes': 'Yes', 'maybe': 'Maybe', 'no': 'No', '': ''}
+    res_rows = ''.join(
+        '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="n">%s</td><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td></tr>'
+        % (esc(r['created_at'][:10]), esc(r['email']), esc(r['name']), esc(r['studio']), esc(r['game']), esc(r['team_size']),
+           esc(pay_label.get(r['pay99'], '')), esc(r['on_steam']), esc(r['note']), del_form(r['id'])) for r in res
+    ) or '<tr><td colspan="10" class="empty">No reservations yet.</td></tr>'
+    sheet_rows = ''.join(
+        '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+        % (esc(r['created_at'][:10]), esc(r['email']), esc(r['name']), esc(r['studio']), 'Yes' if r['updates'] else 'No', del_form(r['id'])) for r in sheet
+    ) or '<tr><td colspan="6" class="empty">No Google Sheet requests yet.</td></tr>'
+    lic_rows = ''.join(
+        '<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="n">%s</td><td>%s</td><td>%s</td></tr>'
+        % (esc(l['key']), esc(l['email']), esc(l['studio']), esc(l['plan']), esc(l['status']), esc(l['expires_at'] or 'Never'),
+           esc(l['sheets']), esc(l['last_seen'][:10]),
+           lic_form(l['key'], 'revoke', 'Revoke') if l['status'] == 'active' else lic_form(l['key'], 'restore', 'Restore')) for l in lic
+    ) or '<tr><td colspan="9" class="empty">No licences yet. They are only needed once Dioba Sync is paid.</td></tr>'
+    plan_opts = ''.join('<option value="%s">%s</option>' % (p, p.capitalize()) for p in PLANS)
+
+    return """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Admin | Dioba</title><link rel="stylesheet" href="/assets/tokens.css">
+<style>
+ main{padding:var(--s-6) 0 var(--s-8)} h2{font-size:1.2rem;margin:var(--s-7) 0 var(--s-3)} .sub{color:var(--ink-soft);margin:0 0 var(--s-4)}
+ .notice{background:#E6F1F1;border:1px solid #BFDCDC;border-radius:var(--r-md);padding:var(--s-3) var(--s-4);margin:var(--s-4) 0}
+ .wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+ table{width:100%%;border-collapse:collapse;font-size:.9rem} th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+ th{font-size:.78rem;color:var(--ink-soft);font-weight:600;white-space:nowrap} tr:last-child td{border-bottom:none} td.n{text-align:right}
+ td.ok{color:var(--primary);font-weight:600} td.no{color:var(--ink-soft)} td.empty{color:var(--ink-soft);text-align:center;padding:var(--s-5)}
+ button.link{border:0;background:none;padding:0;font:inherit;color:var(--primary);cursor:pointer;text-decoration:underline} button.link.danger{color:var(--error)}
+ form{margin:0} .new{display:flex;flex-wrap:wrap;gap:var(--s-3);align-items:flex-end;margin-bottom:var(--s-4)}
+ .new label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--ink-soft)}
+ .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-4);flex-wrap:wrap}
+</style></head><body><div class="container">
+<header class="site-header"><a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a><span class="small">Admin</span></header>
+<main>
+<div class="top"><h1 class="h1">Admin</h1><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></div>
+%(notice)s
+<h2>Gate: "Yes" to €99 a year</h2>
+<p class="sub">From the plan: start charging only when every check passes. This page counts the first one.</p>
+<div class="wrap"><table><tr><th>Check</th><th>Now</th><th>Target</th><th></th></tr>
+%(gate1)s%(gate2)s
+<tr><td>Reservations in total</td><td class="n">%(total)s</td><td>%(maybe)s said maybe, %(steam)s earn on Steam now</td><td></td></tr>
+<tr><td>Google Sheet requests</td><td class="n">%(sheet)s</td><td></td><td></td></tr></table></div>
+<h2>Founding spot reservations</h2>
+<div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Game</th><th>People</th><th>€99/year</th><th>On Steam</th><th>Note</th><th></th></tr>%(res)s</table></div>
+<h2>Google Sheet requests</h2>
+<div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Updates</th><th></th></tr>%(sheetrows)s</table></div>
+<h2>Dioba Sync licences</h2>
+<p class="sub">The sheet checks its licence once a day, sending only the key and the sheet's ID. The beta is free, so no sheet checks yet.</p>
+<form class="new" method="post" action="/admin/licences/create"><input type="hidden" name="token" value="%(token)s">
+<label>Email<input class="input" name="email" type="email" required></label><label>Studio<input class="input" name="studio"></label>
+<label>Plan<select name="plan">%(plans)s</select></label><label>Expires (empty = never)<input class="input" name="expires_at" type="date"></label>
+<label>Note<input class="input" name="note"></label><button class="btn btn-primary btn-sm" type="submit">Create licence</button></form>
+<div class="wrap"><table><tr><th>Key</th><th>Email</th><th>Studio</th><th>Plan</th><th>Status</th><th>Expires</th><th>Sheets</th><th>Last check</th><th></th></tr>%(lic)s</table></div>
+</main></div></body></html>""" % {
+        'notice': ('<p class="notice" role="status">%s</p>' % esc(notice)) if notice else '',
+        'gate1': gate_row('"Yes" answers', g['yes'], '10', g['yes'] >= 10),
+        'gate2': gate_row('Different studios among them', g['studios'], '7', g['studios'] >= 7),
+        'total': g['reservations'], 'maybe': g['maybe'], 'steam': g['on_steam'], 'sheet': g['sheet'],
+        'res': res_rows, 'sheetrows': sheet_rows, 'lic': lic_rows, 'token': esc(token), 'plans': plan_opts,
+    }
+
+
+# ---------------------------------------------------------------- HTTP
+
+class App:
+    def __init__(self, store, static_dir=None, trust_proxy=True):
+        self.store = store
+        self.static_dir = os.path.abspath(static_dir) if static_dir else None
+        self.trust_proxy = trust_proxy
+        self.signup_limit = RateLimit(8, 3600)       # sign-ups per IP per hour
+        self.licence_limit = RateLimit(120, 3600)    # licence checks per IP per hour
+        self.login_fail = RateLimit(10, 900)         # wrong admin passwords per IP per 15 minutes
+        self.secret = store.get_setting('secret').encode()
+
+    def form_token(self):
+        return hmac.new(self.secret, b'admin-form', hashlib.sha256).hexdigest()
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'dioba-api'
+        sys_version = ''
+
+        def log_message(self, fmt, *args):   # no IPs or form contents in logs
+            sys.stderr.write('%s %s\n' % (self.command, self.path.split('?')[0]))
+
+        # helpers
+        def ip(self):
+            if app.trust_proxy and self.client_address[0] in ('127.0.0.1', '::1'):
+                return self.headers.get('X-Real-IP') or self.client_address[0]
+            return self.client_address[0]
+
+        def send(self, status, body, ctype='text/plain; charset=utf-8', headers=None):
+            data = body.encode('utf-8') if isinstance(body, str) else body
+            self.send_response(status)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'same-origin')
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(data)
+
+        def json(self, status, obj):
+            self.send(status, json.dumps(obj), 'application/json; charset=utf-8', {'Cache-Control': 'no-store'})
+
+        def redirect(self, where):
+            self.send(HTTPStatus.SEE_OTHER, '', headers={'Location': where, 'Cache-Control': 'no-store'})
+
+        def wants_json(self):
+            return 'application/json' in (self.headers.get('Accept') or '') or 'application/json' in (self.headers.get('Content-Type') or '')
+
+        def body_fields(self):
+            n = int(self.headers.get('Content-Length') or 0)
+            if n > MAX_BODY:
+                raise ValueError('too large')
+            raw = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
+            if 'application/json' in (self.headers.get('Content-Type') or ''):
+                obj = json.loads(raw or '{}')
+                if not isinstance(obj, dict):
+                    raise ValueError('bad json')
+                return {k: ('' if v is None else str(v)) for k, v in obj.items()}
+            return {k: v[0] for k, v in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
+
+        def error_page(self, status, message, back='/'):
+            page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+                    '<title>Something went wrong | Dioba</title><link rel="stylesheet" href="/assets/tokens.css"></head><body><div class="container">'
+                    '<main style="padding:64px 0;max-width:36rem"><h1 class="h1">That didn\'t go through</h1><p class="lead" style="margin:16px 0 24px">%s</p>'
+                    '<a class="btn btn-primary" href="%s">Go back</a></main></div></body></html>') % (esc(message), esc(back))
+            self.send(status, page, 'text/html; charset=utf-8', {'Cache-Control': 'no-store'})
+
+        # admin auth
+        def admin_ok(self):
+            stored = app.store.get_setting('admin_password')
+            if not stored:
+                self.send(HTTPStatus.SERVICE_UNAVAILABLE, 'Admin is off. On the server, run: python3 dioba_api.py set-password')
+                return False
+            ip = self.ip()
+            if app.login_fail.blocked(ip):
+                self.send(HTTPStatus.TOO_MANY_REQUESTS, 'Too many wrong passwords. Try again in 15 minutes.')
+                return False
+            auth = self.headers.get('Authorization') or ''
+            if auth.startswith('Basic '):
+                try:
+                    user, _, pw = base64.b64decode(auth[6:]).decode('utf-8').partition(':')
+                    if user == 'admin' and verify_password(pw, stored):
+                        return True
+                except Exception:
+                    pass
+                app.login_fail.hit(ip)
+            self.send(HTTPStatus.UNAUTHORIZED, 'Sign in as "admin".', headers={'WWW-Authenticate': 'Basic realm="Dioba admin", charset="UTF-8"'})
+            return False
+
+        def admin_headers(self):
+            return {'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'"}
+
+        def same_origin(self):
+            origin = self.headers.get('Origin')
+            if not origin:
+                return True
+            host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or ''
+            return urllib.parse.urlparse(origin).netloc == host
+
+        # routes
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == '/api/health':
+                return self.send(HTTPStatus.OK, 'ok')
+            if path in ('/admin', '/admin/'):
+                if not self.admin_ok():
+                    return
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                notice = {'deleted': 'The answers were deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
+                          'revoked': 'The licence is revoked.', 'restored': 'The licence is active again.'}.get(q.get('done', [''])[0], '')
+                return self.send(HTTPStatus.OK, admin_page(app.store, app.form_token(), notice), 'text/html; charset=utf-8', self.admin_headers())
+            if path == '/admin/export.csv':
+                if not self.admin_ok():
+                    return
+                return self.send(HTTPStatus.OK, export_csv(app.store), 'text/csv; charset=utf-8',
+                                 dict(self.admin_headers(), **{'Content-Disposition': 'attachment; filename="dioba-signups.csv"'}))
+            if app.static_dir:
+                return self.static(path)
+            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+
+        def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            try:
+                if path == '/api/signup':
+                    return self.signup()
+                if path == '/api/licence/check':
+                    return self.licence_check()
+                if path.startswith('/admin/'):
+                    return self.admin_post(path)
+            except ValueError:
+                return self.send(HTTPStatus.BAD_REQUEST, 'Bad request')
+            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+
+        def signup(self):
+            f = self.body_fields()
+            back = '/sheet.html' if f.get('kind') == 'sheet' else '/reserve.html'
+            if not app.signup_limit.hit(self.ip()):
+                msg = 'Too many sign-ups from your connection. Please try again in an hour, or email hello@dioba.app.'
+                return self.json(429, {'ok': False, 'error': msg}) if self.wants_json() else self.error_page(429, msg, back)
+            s, err = parse_signup(f)
+            if err == 'spam':   # look like success so bots don't learn anything
+                return self.json(200, {'ok': True}) if self.wants_json() else self.redirect('/thanks.html?for=' + ('sheet' if f.get('kind') == 'sheet' else 'reserve'))
+            if err:
+                return self.json(400, {'ok': False, 'error': err}) if self.wants_json() else self.error_page(400, err, back)
+            result = app.store.save_signup(s)
+            if self.wants_json():
+                return self.json(200, {'ok': True, 'result': result})
+            self.redirect('/thanks.html?for=' + s['kind'])
+
+        def licence_check(self):
+            if not app.licence_limit.hit(self.ip()):
+                return self.json(429, {'valid': False, 'reason': 'rate_limited'})
+            f = self.body_fields()
+            key = (f.get('key') or '').strip().upper()
+            sheet = (f.get('sheet') or '').strip()
+            if not re.match(r'^DIOBA(-[A-Z0-9]{4}){4}$', key) or not re.match(r'^[A-Za-z0-9_-]{10,100}$', sheet):
+                return self.json(400, {'valid': False, 'reason': 'bad_request'})
+            self.json(200, app.store.check_licence(key, sheet))
+
+        def admin_post(self, path):
+            if not self.admin_ok():
+                return
+            f = self.body_fields()
+            if not self.same_origin() or not hmac.compare_digest(f.get('token', ''), app.form_token()):
+                return self.send(HTTPStatus.FORBIDDEN, 'The form expired. Reload the admin page and try again.')
+            if path == '/admin/signups/delete':
+                app.store.delete_signup(int(f.get('id') or 0))
+                return self.redirect('/admin?done=deleted')
+            if path == '/admin/licences/create':
+                email = clean(f.get('email'), 254).lower()
+                plan = f.get('plan', '')
+                exp = f.get('expires_at', '')
+                if not EMAIL_RE.match(email) or plan not in PLANS or (exp and not re.match(r'^\d{4}-\d{2}-\d{2}$', exp)):
+                    return self.error_page(400, 'Check the email, plan and expiry date.', '/admin')
+                key = app.store.create_licence(email, clean(f.get('studio'), 120), plan, exp, clean(f.get('note'), 500))
+                return self.redirect('/admin?done=created&key=' + urllib.parse.quote(key))
+            if path in ('/admin/licences/revoke', '/admin/licences/restore'):
+                revoke = path.endswith('revoke')
+                app.store.set_licence_status(f.get('key', ''), 'revoked' if revoke else 'active')
+                return self.redirect('/admin?done=' + ('revoked' if revoke else 'restored'))
+            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+
+        def static(self, path):
+            rel = urllib.parse.unquote(path).lstrip('/')
+            if rel == '' or rel.endswith('/'):
+                rel += 'index.html'
+            full = os.path.abspath(os.path.join(app.static_dir, rel))
+            if not full.startswith(app.static_dir + os.sep) or not os.path.isfile(full):
+                return self.send(HTTPStatus.NOT_FOUND, 'Not found')
+            ctype = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+            if ctype.startswith('text/') or ctype in ('application/javascript', 'application/json', 'image/svg+xml'):
+                ctype += '; charset=utf-8'
+            with open(full, 'rb') as fh:
+                self.send(HTTPStatus.OK, fh.read(), ctype)
+
+    return Handler
+
+
+def export_csv(store):
+    out = io.StringIO()
+    w = csv.writer(out)
+    cols = ['kind', 'created_at', 'updated_at', 'email', 'name', 'studio', 'game', 'on_steam', 'team_size', 'pay99', 'updates', 'note']
+    w.writerow(cols)
+    for r in store.signups():
+        w.writerow([csv_cell(r[c]) for c in cols])
+    return '﻿' + out.getvalue()
+
+
+def make_server(db, host='127.0.0.1', port=8787, static_dir=None):
+    app = App(Store(db), static_dir)
+    srv = ThreadingHTTPServer((host, port), make_handler(app))
+    srv.daemon_threads = True
+    return srv, app
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description='dioba.app API')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('serve'); s.add_argument('--host', default='127.0.0.1'); s.add_argument('--port', type=int, default=8787)
+    s.add_argument('--db', default=DEFAULT_DB); s.add_argument('--static', default=None)
+    pw = sub.add_parser('set-password'); pw.add_argument('--db', default=DEFAULT_DB)
+    ex = sub.add_parser('export'); ex.add_argument('--db', default=DEFAULT_DB)
+    a = p.parse_args(argv)
+
+    if a.cmd == 'set-password':
+        store = Store(a.db)
+        first = getpass.getpass('New admin password (12+ characters): ')
+        if len(first) < 12:
+            sys.exit('Use at least 12 characters.')
+        if getpass.getpass('Again: ') != first:
+            sys.exit('The two passwords differ. Nothing was changed.')
+        store.set_setting('admin_password', hash_password(first))
+        print('Admin password set. Sign in at https://dioba.app/admin as "admin".')
+        return
+    if a.cmd == 'export':
+        sys.stdout.write(export_csv(Store(a.db)))
+        return
+    srv, _ = make_server(a.db, a.host, a.port, a.static)
+    print('dioba-api listening on http://%s:%d (database %s)' % (a.host, a.port, a.db), flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()
