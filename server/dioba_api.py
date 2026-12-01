@@ -430,8 +430,9 @@ def admin_page(store, token, notice=''):
     body = ('Hi,\n\nThank you for reserving a founding spot in Dioba Sync. Before the beta starts, three quick questions:\n\n'
             '1. Is your game earning on Steam now?\n'
             '2. How many people are on your revenue share?\n'
-            '3. Would you be comfortable pasting a Steam financial API key into your own copy of a Google Sheet? '
-            'It stays in that sheet and is only sent to Steam. How it works: https://dioba.app/sync.html\n\n'
+            '3. Would you be comfortable connecting a Steam financial API key to Dioba? '
+            'It is encrypted, locked to Dioba\'s server address, and you can revoke it in Steamworks at any time. '
+            'How it works: https://dioba.app/sync.html\n\n'
             'A short reply is perfect.\n\nThanks,\nMarko\nhello@dioba.app')
 
     def email_group(label, rows):
@@ -512,7 +513,7 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
 <h2>Google Sheet requests</h2>
 <div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Updates</th><th></th></tr>%(sheetrows)s</table></div>
 <h2>Dioba Sync licences</h2>
-<p class="sub">The sheet checks its licence once a day, sending only the key and the sheet's ID. The beta is free, so no sheet checks yet.</p>
+<p class="sub">Made for the earlier Google Sheet version of Sync. The web app will handle plans itself, so these are unused for now.</p>
 <form class="new" method="post" action="/admin/licences/create"><input type="hidden" name="token" value="%(token)s">
 <label>Email<input class="input" name="email" type="email" required></label><label>Studio<input class="input" name="studio"></label>
 <label>Plan<select name="plan">%(plans)s</select></label><label>Expires (empty = never)<input class="input" name="expires_at" type="date"></label>

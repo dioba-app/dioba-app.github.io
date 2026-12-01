@@ -1,4 +1,9 @@
-# Dioba Sync (beta)
+# Dioba Sync (beta): Google Sheet version, superseded
+
+> **Superseded.** The plan changed on 2 December 2026: Dioba Sync is now a web app on dioba.app (Node.js, SQLite, the
+> server's nginx), with email login links and the Steam key encrypted and locked to the server's address. This Apps Script
+> version is kept for reference and its tested logic (Steam paging, restated dates, revenue rows, statements) can be
+> reused in the web app. It is not developed further.
 
 A Google Sheet that downloads a studio's Steam sales every day, works out what everyone on the
 revenue share is owed with the same engine as the dioba.app calculator, and emails each person a
