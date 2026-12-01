@@ -1,25 +1,23 @@
 /*
- * Dioba landing intro, in 3D.
+ * Dioba landing stage, in 3D.
  * A glass jar holding one month's revenue opens, tips forward and deals its coins and notes
  * onto each person's pedestal. Amounts come from the calculator engine, so they are exact.
- * Loaded only when the intro plays (see the controller script in index.html).
+ * Loaded by the stage controller in index.html only when the animation plays.
+ *
+ * run(opts) returns { freeze, teardown } or null when WebGL is not available.
+ *   opts.host, opts.hud, opts.potAmount, opts.potLabel: elements in the stage
+ *   opts.onDone(): called when the payout is finished, so the page can show the logo
  */
 import * as THREE from './vendor/three.module.min.js';
 
 export function run(opts) {
-  var finish = opts.finish;            // ends the intro and reveals the page
-  var host = opts.host;                // element the canvas goes into
-  var hud = opts.hud;                  // element for the HTML labels
+  var host = opts.host, hud = opts.hud;
   var potAmount = opts.potAmount, potLabel = opts.potLabel;
 
   // ---------- Data ----------
   var r = window.DiobaEngine.compute(window.DiobaEngine.exampleInput());
   var m = r.months[r.months.length - 1];
-  var PERSON = [
-    { hex: 0x6E3D7C, css: '#6E3D7C' },
-    { hex: 0x22797A, css: '#22797A' },
-    { hex: 0xD99A2B, css: '#D99A2B' }
-  ];
+  var PERSON = [{ hex: 0x6E3D7C, css: '#6E3D7C' }, { hex: 0x22797A, css: '#22797A' }, { hex: 0xD99A2B, css: '#D99A2B' }];
   var list = [];
   r.team.forEach(function (p, i) {
     if (p.share > 0) {
@@ -35,7 +33,7 @@ export function run(opts) {
     var each = Math.floor(x.amount / x.n * 100) / 100;
     x.values = [];
     for (var k = 0; k < x.n; k++) x.values.push(k === x.n - 1 ? Math.round((x.amount - each * (x.n - 1)) * 100) / 100 : each);
-    x.got = 0; x.stackY = 0.31; x.count = 0;
+    x.got = 0; x.shown = 0; x.dipT = -1; x.ringT = -1; x.stackY = 0.31; x.meshes = [];
   });
   var queue = [], round = 0, more = true;
   while (more) {
@@ -53,8 +51,9 @@ export function run(opts) {
   // ---------- Renderer, scene, light ----------
   var renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
-  catch (e) { finish(); return; }
-  var small = Math.min(window.innerWidth, window.innerHeight) < 600;
+  catch (e) { return null; }
+  var W = host.clientWidth || window.innerWidth, H = host.clientHeight || 500;
+  var small = Math.min(W, H) < 600;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -88,6 +87,8 @@ export function run(opts) {
   var sc = sun.shadow.camera; sc.left = -9; sc.right = 9; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 32;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
   scene.add(sun);
+  var rimLight = new THREE.DirectionalLight(0xfff4e0, 1.2);   // back light so coin edges catch a highlight
+  rimLight.position.set(-6, 5, -9); scene.add(rimLight);
 
   var ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.13 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
@@ -113,17 +114,26 @@ export function run(opts) {
     g.fillStyle = 'rgba(255,255,255,.7)'; g.font = 'bold 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('€', 128, 66); g.font = 'bold 22px system-ui, sans-serif'; g.fillText('100', 40, 34); g.fillText('100', 216, 96);
   });
-  var coinEdge = new THREE.MeshStandardMaterial({ color: 0xE6AE45, metalness: 1, roughness: 0.3 });
+  var reed = canvasTex(256, 16, function (g) {
+    for (var i = 0; i < 256; i += 4) { g.fillStyle = i % 8 ? '#9a9a9a' : '#ffffff'; g.fillRect(i, 0, 4, 16); }
+  });
+  reed.colorSpace = THREE.NoColorSpace; reed.wrapS = THREE.RepeatWrapping; reed.repeat.set(10, 1);
+  var coinEdge = new THREE.MeshStandardMaterial({ color: 0xE6AE45, metalness: 1, roughness: 0.3, bumpMap: reed, bumpScale: 1.5 });
   var coinFaceMat = new THREE.MeshStandardMaterial({ map: coinFace, metalness: 0.65, roughness: 0.28, emissive: 0x3a2400, emissiveIntensity: 0.25 });
   var coinMats = [coinEdge, coinFaceMat, coinFaceMat];
   var coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.075, 36);
   var noteMat = new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.65 });
   var noteGeo = new THREE.BoxGeometry(0.86, 0.026, 0.43);
   var COIN_H = 0.075, NOTE_H = 0.026;
+  // Faint copies that trail flying money (a motion-blur feel)
+  function ghostMat(base, op) { var g = base.clone(); g.transparent = true; g.opacity = op; g.depthWrite = false; return g; }
+  var GHOSTS = [0.32, 0.16];
+  var coinGhost = GHOSTS.map(function (op) { return [ghostMat(coinEdge, op), ghostMat(coinFaceMat, op), ghostMat(coinFaceMat, op)]; });
+  var noteGhost = GHOSTS.map(function (op) { return ghostMat(noteMat, op); });
 
   // ---------- Layout ----------
-  var aspect = window.innerWidth / window.innerHeight;
-  var portrait = aspect < 0.9;
+  var aspect = W / H;
+  var portrait = aspect < 0.95;
   var JZ = portrait ? -1.2 : -0.9;
   var spots = portrait
     ? [[-1.35, 2.0], [1.35, 2.0], [-1.35, 4.25], [1.35, 4.25]]
@@ -143,6 +153,19 @@ export function run(opts) {
   var rimMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.55, clearcoat: 1 });
   var rim = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.035, 12, 72), rimMat); rim.rotation.x = Math.PI / 2; rim.position.y = 3.2; jar.add(rim);
   var base = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.05, 12, 72), rimMat); base.rotation.x = Math.PI / 2; base.position.y = 0.08; jar.add(base);
+
+  // Paper label around the front of the jar
+  var labelTex = canvasTex(1024, 256, function (g) {
+    g.fillStyle = '#FBF8F1'; g.fillRect(0, 0, 1024, 256);
+    g.strokeStyle = '#1A2740'; g.lineWidth = 4; g.strokeRect(18, 18, 988, 220);
+    g.lineWidth = 1.5; g.strokeRect(30, 30, 964, 196);
+    g.fillStyle = '#1A2740'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '600 76px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('August revenue', 512, 112);
+    g.fillStyle = '#4A5670'; g.font = '400 34px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('Steam, 2026', 512, 182);
+  });
+  var label = new THREE.Mesh(new THREE.CylinderGeometry(1.145, 1.145, 0.95, 64, 1, true, -1.05, 2.1),
+    new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.85 }));
+  label.position.y = 1.3; jar.add(label);
 
   // Lid
   var lid = new THREE.Group(); lid.position.set(0, 3.36, 0); jar.add(lid);
@@ -167,7 +190,7 @@ export function run(opts) {
   inside.forEach(function (it) {
     tmp.position.set(it.x, it.y, it.z); tmp.rotation.set(it.rx, it.ry, it.rz); tmp.scale.set(1, 1, 1); tmp.updateMatrix();
     if (it.note) { it.mesh = notesIn; it.idx = ni++; } else { it.mesh = coinsIn; it.idx = ci++; }
-    it.mesh.setMatrixAt(it.idx, tmp.matrix); it.matrix = tmp.matrix.clone();
+    it.mesh.setMatrixAt(it.idx, tmp.matrix);
   });
   jar.add(coinsIn); jar.add(notesIn);
   inside.sort(function (a, b) { return b.y - a.y; });   // top of the pile first
@@ -188,14 +211,16 @@ export function run(opts) {
     top.position.y = 0.295; top.receiveShadow = true; g.add(top);
     var ringMat = new THREE.MeshBasicMaterial({ color: x.hex, transparent: true, opacity: 0, depthWrite: false });
     var ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 0.98, 64), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.32; g.add(ring);
-    x.group = g; x.ring = ring; x.ringT = -1;
+    x.group = g; x.ring = ring;
     g.position.y = -0.6; g.scale.setScalar(0.6);
   });
 
   // ---------- HUD labels ----------
-  // Wide screens: labels follow the pedestals. Narrow screens: a fixed 2x2 grid at the bottom.
+  // Wide stage: labels follow the pedestals. Narrow stage: a fixed 2x2 grid at the bottom.
   var labelHost = hud;
   if (portrait) { labelHost = document.createElement('div'); labelHost.className = 'hud-grid'; hud.appendChild(labelHost); }
+  var hudNodes = [];
+  if (portrait) hudNodes.push(labelHost);
   list.forEach(function (x) {
     var c = document.createElement('div'); c.className = 'hud-card';
     c.innerHTML = '<div class="nm"><i></i><span></span></div><div class="rl"></div><div class="amt">€0.00</div>';
@@ -203,18 +228,20 @@ export function run(opts) {
     c.querySelector('span').textContent = x.name;
     c.querySelector('.rl').textContent = x.role;
     labelHost.appendChild(c); x.card = c; x.amtEl = c.querySelector('.amt');
+    if (!portrait) hudNodes.push(c);
   });
   potAmount.textContent = money(m.revenue);
+  potLabel.textContent = 'Revenue received in August';
 
   // ---------- Camera ----------
   var camera = new THREE.PerspectiveCamera(portrait ? 42 : 34, aspect, 0.1, 100);
-  var target = new THREE.Vector3(0, portrait ? 0.6 : 1.75, portrait ? 2.3 : 0.9);
+  var target = new THREE.Vector3(0, portrait ? 1.0 : 1.75, portrait ? 2.3 : 0.9);
   var baseDist = 10, ELEV = portrait ? 0.62 : 0.5;
   function fitDistance() {
     var vf = THREE.MathUtils.degToRad(camera.fov);
     var hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
     var halfW = portrait ? 2.75 : 5.1, halfH = portrait ? 4.4 : 2.9;
-    return Math.max(halfW / Math.tan(hf / 2), halfH / Math.tan(vf / 2)) * (portrait ? 1.08 : 1.42);
+    return Math.max(halfW / Math.tan(hf / 2), halfH / Math.tan(vf / 2)) * (portrait ? 1.2 : 1.42);
   }
   function placeCamera(dist, elev, azim) {
     camera.position.set(
@@ -224,8 +251,9 @@ export function run(opts) {
     camera.lookAt(target);
   }
   function resize() {
-    var w = host.clientWidth || window.innerWidth, h = host.clientHeight || window.innerHeight;
+    var w = host.clientWidth || window.innerWidth, h = host.clientHeight || 500;
     renderer.setSize(w, h, false);
+    renderer.domElement.style.height = h + 'px';
     camera.aspect = w / h; camera.updateProjectionMatrix();
     baseDist = fitDistance();
   }
@@ -235,7 +263,6 @@ export function run(opts) {
   // ---------- Flying money and effects ----------
   var flying = [], bursts = [];
   var G = new THREE.Vector3(0, -15, 0);
-  var sparkGeo = new THREE.BufferGeometry();
   function spawnBurst(pos, color) {
     var n = 14, positions = new Float32Array(n * 3), vel = [];
     for (var i = 0; i < n; i++) {
@@ -253,69 +280,73 @@ export function run(opts) {
     var isNote = q.k % 3 === 1;
     var mesh = new THREE.Mesh(isNote ? noteGeo : coinGeo, isNote ? noteMat : coinMats);
     mesh.castShadow = true; scene.add(mesh);
+    var ghosts = GHOSTS.map(function (op, gi) {
+      var gm = new THREE.Mesh(isNote ? noteGeo : coinGeo, isNote ? noteGhost[gi] : coinGhost[gi]);
+      gm.visible = false; scene.add(gm); return gm;
+    });
     var p0 = jar.localToWorld(mouthLocal.clone());
     p0.x += (Math.random() - 0.5) * 0.5; p0.z += (Math.random() - 0.5) * 0.3;
     var x = q.x, h = isNote ? NOTE_H : COIN_H;
-    var land = new THREE.Vector3(x.group.position.x + (Math.random() - 0.5) * 0.18, x.stackY + h / 2, x.group.position.z + (Math.random() - 0.5) * 0.18);
+    var land = new THREE.Vector3(x.group.position.x + (Math.random() - 0.5) * 0.05, x.stackY + h / 2, x.group.position.z + (Math.random() - 0.5) * 0.05);
     x.stackY += h;
     var T = 0.8 + p0.distanceTo(land) * 0.035;
     var v = land.clone().sub(p0).sub(G.clone().multiplyScalar(0.5 * T * T)).divideScalar(T);
     var axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     var finalQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
-    flying.push({ mesh: mesh, p0: p0, v: v, T: T, t: 0, axis: axis, spin: 11 + Math.random() * 7, finalQ: finalQ, land: land, q: q, landed: false, bounce: -1 });
+    flying.push({ mesh: mesh, ghosts: ghosts, hist: [], p0: p0, v: v, T: T, t: 0, axis: axis, spin: 11 + Math.random() * 7, finalQ: finalQ, land: land, q: q, landed: false, bounce: -1 });
   }
   var spinQ = new THREE.Quaternion();
   function onLand(f) {
     var x = f.q.x;
     x.got = Math.round((x.got + f.q.v) * 100) / 100;
-    x.amtEl.textContent = money(x.got);
+    x.meshes.push(f.mesh);
     x.card.classList.remove('bump'); void x.card.offsetWidth; x.card.classList.add('bump');
-    x.ringT = 0;
+    x.ringT = 0; x.dipT = 0;
     spawnBurst(f.land, f.q.k % 3 === 1 ? 0x7FD1C2 : 0xF5C860);
+    f.ghosts.forEach(function (g) { scene.remove(g); });
   }
 
   // ---------- Timeline (seconds) ----------
-  var T_RISE = 0.35, T_LID = 1.5, T_TILT = 1.95, T_POUR = 2.35, GAP = 0.105;
-  var T_LAST = T_POUR + (queue.length - 1) * GAP;
+  var T_RISE = 0.35, T_LID = 1.5, T_TILT = 1.95, T_POUR = 2.35;
+  var launchAt = [], tl = T_POUR;
+  for (var li = 0; li < queue.length; li++) { launchAt.push(tl); tl += 0.17 - 0.09 * (li / Math.max(1, queue.length - 1)); }
+  var T_LAST = launchAt[launchAt.length - 1];
   var T_DONE = T_LAST + 1.25;            // last coin has landed
-  var T_END = T_DONE + 1.35;             // fade to the page
-  var launched = 0, left = m.revenue;
-  var lidState = { flying: false, v: new THREE.Vector3(), w: new THREE.Vector3(), pos: new THREE.Vector3(), rot: new THREE.Euler(), onGround: false };
-  var lidWorld = null;
-  var finalShown = false, cardsShown = false;
+  var T_HOP = T_DONE + 0.35;             // stacks hop together
+  var T_END = T_DONE + 1.5;              // hand over to the logo
+  var launched = 0, left = m.revenue, potShown = m.revenue, shakeT = -1;
+  var lidState = { flying: false, v: new THREE.Vector3(), w: new THREE.Vector3(), onGround: false };
+  var finalShown = false, cardsShown = false, ended = false;
 
   // ---------- Loop ----------
-  var clock = new THREE.Clock(), running = true, vproj = new THREE.Vector3();
-  function stop() {
-    if (!running) return; running = false;
-    window.removeEventListener('resize', resize);
-    window.removeEventListener('dioba-intro-end', stop);
-    setTimeout(function () {
-      renderer.dispose(); envRT.dispose(); pmrem.dispose();
-      scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
-    }, 600);
-  }
-  window.addEventListener('dioba-intro-end', stop);
+  var clock = new THREE.Clock(), running = true, raf = 0, vproj = new THREE.Vector3(), stopAt = Infinity;
 
   function frame() {
     if (!running) return;
-    requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
     var dt = Math.min(clock.getDelta(), 1 / 30);
     var t = clock.elapsedTime;
 
     // Camera: crane in, slow drift while pouring, gentle push at the end
     var intro = ease(clamp01(t / 1.6));
     var drift = clamp01((t - T_TILT) / (T_DONE - T_TILT));
-    var push = ease(clamp01((t - T_DONE) / 1.2));
-    var dist = baseDist * (1.38 - 0.38 * intro) * (1 - 0.06 * push);
-    var elev = ELEV + (1 - intro) * 0.28;
-    var azim = -0.38 * (1 - intro) + 0.12 * Math.sin(drift * Math.PI * 0.5) - 0.04 * push;
+    var push = ease(clamp01((t - T_DONE) / 1.4));
+    var dist = baseDist * (1.38 - 0.38 * intro) * (1 - 0.07 * push);
+    var elev = ELEV + (1 - intro) * 0.28 + 0.05 * push;
+    var azim = -0.38 * (1 - intro) + 0.12 * Math.sin(drift * Math.PI * 0.5) - 0.05 * push;
     placeCamera(dist, elev, azim);
+    if (shakeT >= 0) {
+      shakeT += dt; var sk = 1 - shakeT / 0.28;
+      if (sk <= 0) shakeT = -1;
+      else camera.position.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, 0).multiplyScalar(0.06 * sk));
+    }
 
-    // Pedestals rise in, staggered
+    // Pedestals rise in, dip on each landing, rings pulse
     list.forEach(function (x, i) {
       var p = clamp01((t - T_RISE - i * 0.12) / 0.7), e = easeOutBack(p);
-      x.group.position.y = -0.6 + 0.6 * e; x.group.scale.setScalar(0.6 + 0.4 * e);
+      var dip = 0;
+      if (x.dipT >= 0) { x.dipT += dt; var dp = x.dipT / 0.22; dip = -0.05 * Math.sin(Math.min(1, dp) * Math.PI); if (dp >= 1) x.dipT = -1; }
+      x.group.position.y = -0.6 + 0.6 * e + dip; x.group.scale.setScalar(0.6 + 0.4 * e);
       if (x.ringT >= 0) {
         x.ringT += dt;
         var rp = x.ringT / 0.55;
@@ -323,16 +354,27 @@ export function run(opts) {
         x.ring.scale.setScalar(1 + rp * 0.45);
         if (rp >= 1) x.ringT = -1;
       }
+      // Finale: each stack hops, one after another
+      var hp = (t - T_HOP - i * 0.08) / 0.4;
+      if (hp > 0 && hp < 1) {
+        var lift = Math.sin(hp * Math.PI) * 0.22;
+        x.meshes.forEach(function (mm, j) { mm.position.y = mm.userData.baseY + lift * (1 + j * 0.02); });
+      } else if (hp >= 1 && !x.hopDone) {
+        x.hopDone = true; x.meshes.forEach(function (mm) { mm.position.y = mm.userData.baseY; });
+      }
+      x.shown += (x.got - x.shown) * Math.min(1, dt * 12);
+      if (Math.abs(x.got - x.shown) < 0.005) x.shown = x.got;
+      x.amtEl.textContent = money(x.shown);
     });
     if (!cardsShown && t > T_RISE + 0.7) { cardsShown = true; list.forEach(function (x) { x.card.classList.add('show'); }); }
 
-    // Lid pops off and tumbles to the floor
+    // Lid pops off and tumbles to the floor behind the jar
     if (t >= T_LID && !lidState.flying) {
       lidState.flying = true;
       lid.updateWorldMatrix(true, false);
-      lidState.pos.setFromMatrixPosition(lid.matrixWorld);
-      jar.remove(lid); scene.add(lid); lid.position.copy(lidState.pos); lid.rotation.set(0, 0, 0);
-      lidState.v.set(-2.6, 6.2, -2.4); lidState.w.set(-5, 1.5, 6);
+      var lp = new THREE.Vector3().setFromMatrixPosition(lid.matrixWorld);
+      jar.remove(lid); scene.add(lid); lid.position.copy(lp); lid.rotation.set(0, 0, 0);
+      lidState.v.set(-2.6, 6.2, -2.4); lidState.w.set(-5, 1.5, 6); shakeT = 0;
     }
     if (lidState.flying && !lidState.onGround) {
       lidState.v.y -= 15 * dt;
@@ -343,23 +385,24 @@ export function run(opts) {
         else { lidState.onGround = true; lid.position.y = 0.15; }
       }
     }
-    if (lidState.onGround) {   // settle flat
-      lid.rotation.x *= 0.85; lid.rotation.z *= 0.85;
-    }
+    if (lidState.onGround) { lid.rotation.x *= 0.85; lid.rotation.z *= 0.85; }
 
     // Jar tips forward to pour, then stands back up
     var tilt = ease(clamp01((t - T_TILT) / 0.45)) * (1 - ease(clamp01((t - T_LAST - 0.15) / 0.6)));
     jarPivot.rotation.x = 0.42 * tilt;
-    jarPivot.rotation.z = Math.sin(t * 7) * 0.012 * tilt;   // a little wobble while pouring
+    jarPivot.rotation.z = Math.sin(t * 7) * 0.012 * tilt;
 
-    // Deal the money
-    while (launched < queue.length && t >= T_POUR + launched * GAP) {
+    // Deal the money: slow at first, then faster
+    while (launched < queue.length && t >= launchAt[launched]) {
       var q = queue[launched]; q.k = launched; launched++;
       launch(q);
       left = Math.max(0, Math.round((left - q.v) * 100) / 100);
-      potAmount.textContent = money(left);
       drainTo(launched / queue.length);
     }
+    potShown += (left - potShown) * Math.min(1, dt * 12);
+    if (Math.abs(left - potShown) < 0.005) potShown = left;
+    if (!finalShown) potAmount.textContent = money(potShown);
+
     for (var i = flying.length - 1; i >= 0; i--) {
       var f = flying[i];
       f.t += dt;
@@ -369,7 +412,17 @@ export function run(opts) {
         spinQ.setFromAxisAngle(f.axis, f.spin * s);
         var settle = clamp01((s / f.T - 0.62) / 0.38);
         f.mesh.quaternion.copy(spinQ).slerp(f.finalQ, ease(settle));
-        if (f.t >= f.T) { f.landed = true; f.mesh.position.copy(f.land); f.mesh.quaternion.copy(f.finalQ); f.bounce = 0; onLand(f); }
+        // trail: ghosts sit where the money was a few frames ago
+        f.hist.unshift({ p: f.mesh.position.clone(), q: f.mesh.quaternion.clone() });
+        if (f.hist.length > 7) f.hist.pop();
+        f.ghosts.forEach(function (g, gi) {
+          var hh = f.hist[(gi + 1) * 3];
+          if (hh && settle < 0.8) { g.visible = true; g.position.copy(hh.p); g.quaternion.copy(hh.q); } else g.visible = false;
+        });
+        if (f.t >= f.T) {
+          f.landed = true; f.mesh.position.copy(f.land); f.mesh.quaternion.copy(f.finalQ);
+          f.mesh.userData.baseY = f.land.y; f.bounce = 0; onLand(f);
+        }
       } else if (f.bounce >= 0) {
         f.bounce += dt;
         var b = f.bounce / 0.3;
@@ -391,16 +444,21 @@ export function run(opts) {
       if (bu.t > 0.6) { scene.remove(bu.pts); bu.pts.geometry.dispose(); bu.pts.material.dispose(); bursts.splice(j, 1); }
     }
 
-    // Final moment
+    // Final moment, then hand over to the logo
     if (!finalShown && t >= T_DONE) {
       finalShown = true;
       potAmount.textContent = money(0);
       potLabel.textContent = 'Paid out to ' + list.length + ' people. Nothing left to work out.';
-      list.forEach(function (x) { x.ringT = 0; x.card.classList.add('done'); });
+      list.forEach(function (x) { x.ringT = 0; x.card.classList.add('done'); x.card.style.borderColor = x.css; });
     }
-    if (t >= T_END) { finish(); }
+    if (!ended && t >= T_END) {
+      ended = true;
+      stopAt = t + 1.0;       // keep drawing while the scene fades behind the logo
+      if (opts.onDone) opts.onDone();
+    }
+    if (t >= stopAt) freeze();
 
-    // Labels follow the pedestals
+    // Labels follow the pedestals on a wide stage
     if (!portrait) list.forEach(function (x) {
       vproj.set(x.group.position.x, 0, x.group.position.z + 1.12).project(camera);
       x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
@@ -408,7 +466,25 @@ export function run(opts) {
     });
 
     renderer.render(scene, camera);
+    if (!renderer.domElement.classList.contains('ready')) renderer.domElement.classList.add('ready');
   }
-  window.diobaIntroStarted = true;
+
+  // Stop drawing and keep the last frame on screen (used behind the logo)
+  function freeze() {
+    if (!running) return;
+    running = false; cancelAnimationFrame(raf);
+    window.removeEventListener('resize', resize);
+  }
+  // Remove everything (used before a replay)
+  function teardown() {
+    freeze();
+    hudNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+    envRT.dispose(); pmrem.dispose();
+    renderer.dispose(); renderer.forceContextLoss();
+    if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
+  }
+
   frame();
+  return { freeze: freeze, teardown: teardown };
 }

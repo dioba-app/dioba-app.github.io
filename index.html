@@ -23,20 +23,6 @@
 <link rel="stylesheet" href="assets/tokens.css">
 <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "Organization", "name": "Dioba", "url": "https://dioba.app/", "logo": "https://dioba.app/assets/apple-touch-icon.png", "email": "hello@dioba.app"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it."}}, {"@type": "Question", "name": "Where are my numbers stored?", "acceptedAnswer": {"@type": "Answer", "text": "In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account."}}, {"@type": "Question", "name": "Does it work for itch.io, Epic or console sales?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam."}}, {"@type": "Question", "name": "What do \"from first euro\" and \"after recoupment\" mean?", "acceptedAnswer": {"@type": "Answer", "text": "\"From first euro\" shares are paid on every euro you receive. \"After recoupment\" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies."}}, {"@type": "Question", "name": "Is this legal or tax advice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant."}}, {"@type": "Question", "name": "Who makes Dioba?", "acceptedAnswer": {"@type": "Answer", "text": "An independent developer in Croatia. The name is the Croatian word for dividing something into shares. Write any time: hello@dioba.app."}}]}]</script>
 <script src="assets/site.js"></script>
-<script>
-// Landing intro: decide before first paint whether to play it (once per visit, never with reduced motion or a deep link)
-(function () {
-  try {
-    var seen = false;
-    try { seen = sessionStorage.getItem('dioba-intro') === '1'; } catch (e) {}
-    var rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!seen && !rm && !location.hash) {
-      var h = document.documentElement; h.classList.add('intro');
-      setTimeout(function () { h.classList.remove('intro'); }, 16000); // failsafe
-    }
-  } catch (e) {}
-})();
-</script>
 <style>
   /* Page rhythm */
   main > section { padding: var(--s-9) 0; border-top: 1px solid var(--line); }
@@ -190,19 +176,18 @@
     .foot-grid { grid-template-columns: 1fr 1fr; }
     .foot-grid > div:first-child { grid-column: 1 / -1; }
   }
-  /* Landing intro: 3D jar of money dealt out to everyone's share (assets/intro3d.js) */
-  #intro { display: none; position: fixed; inset: 0; z-index: 100; background: var(--paper); transition: opacity 600ms ease; }
-  html.intro #intro { display: block; }
-  html.intro body { overflow: hidden; }
-  #intro.leaving { opacity: 0; pointer-events: none; }
-  .page { transition: opacity 700ms ease, transform 700ms cubic-bezier(.2,.7,.2,1); }
-  html.intro .page { opacity: 0; transform: translateY(16px); }
-  #introScene { position: absolute; inset: 0; }
-  #introScene canvas { display: block; width: 100%; height: 100%; }
-  .hud { position: absolute; inset: 0; pointer-events: none; }
-  .hud-pot { position: absolute; top: clamp(20px, 6vh, 56px); left: 0; right: 0; text-align: center; padding: 0 var(--s-4); }
-  .hud-pot b { display: block; font-size: clamp(2rem, 5vw, 3rem); font-weight: 650; letter-spacing: -0.03em; line-height: 1.05; }
-  .hud-pot p { margin: var(--s-2) 0 0; font-size: var(--t-small); color: var(--ink-soft); }
+  /* Landing stage: 3D payout scene at the top of the page, then the logo (assets/intro3d.js) */
+  .stage { --stage-h: clamp(460px, 64vh, 620px); --stage-compact: clamp(190px, 26vh, 250px); position: relative; overflow: hidden; height: var(--stage-h); background: var(--paper); border-bottom: 1px solid var(--line); transition: height 800ms cubic-bezier(.2,.7,.2,1); }
+  .stage.compact { height: var(--stage-compact); }
+  .stage-scene { position: absolute; inset: 0; }
+  .stage-scene canvas { position: absolute; left: 0; top: 50%; width: 100%; transform: translateY(-50%); display: block; opacity: 0; transition: opacity 800ms ease, filter 900ms ease; }
+  .stage-scene canvas.ready { opacity: 1; }
+  .stage.logo .stage-scene canvas { opacity: .2; filter: blur(7px) saturate(.85); }
+  .hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 400ms ease; }
+  .stage.logo .hud { opacity: 0; }
+  .hud-pot { position: absolute; top: clamp(14px, 3.5vh, 30px); left: 0; right: 0; text-align: center; padding: 0 var(--s-4); }
+  .hud-pot b { display: block; font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 650; letter-spacing: -0.03em; line-height: 1.05; }
+  .hud-pot p { margin: var(--s-1) 0 0; font-size: var(--t-small); color: var(--ink-soft); }
   .hud-card { position: absolute; transform: translate(-50%, 0); min-width: 118px; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: 0 8px 24px -14px rgba(26,39,64,.35); opacity: 0; transition: opacity 450ms ease, border-color 300ms; }
   .hud-card.show { opacity: 1; }
   .hud-card.bump { animation: bump 260ms ease-out; }
@@ -211,27 +196,43 @@
   .hud-card .nm i { width: 8px; height: 8px; border-radius: 2px; }
   .hud-card .rl { font-size: 0.72rem; color: var(--ink-soft); }
   .hud-card .amt { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; margin-top: 2px; }
-  .hud-grid { position: absolute; left: var(--s-4); right: var(--s-4); bottom: 76px; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+  .hud-grid { position: absolute; left: var(--s-4); right: var(--s-4); bottom: 60px; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
   .hud-grid .hud-card { position: static; transform: none; }
   .hud-grid .hud-card.bump { animation: bumpUp 260ms ease-out; }
   @keyframes bumpUp { 40% { transform: translateY(-3px); } }
-  .skip { position: absolute; right: var(--s-5); bottom: var(--s-5); }
+
+  .stage-logo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .stage-logo svg { width: min(340px, 64vw); height: auto; overflow: visible; visibility: hidden; }
+  .stage.logo .stage-logo svg { visibility: visible; }
+  .stage-logo .lg-wedge, .stage-logo .lg-stem, .stage-logo .lg-word { opacity: 0; }
+  .stage.logo .lg-wedge { transform-box: view-box; animation: lgWedge 650ms cubic-bezier(.2,.9,.25,1.25) forwards; }
+  .stage.logo .lg-stem { transform-box: fill-box; transform-origin: 50% 100%; animation: lgStem 520ms cubic-bezier(.2,.8,.2,1) forwards; }
+  .stage.logo .lg-word { animation: lgWord 600ms cubic-bezier(.2,.8,.2,1) forwards; }
+  @keyframes lgWedge { from { opacity: 0; transform: scale(.15) rotate(-60deg); } to { opacity: 1; transform: none; } }
+  @keyframes lgStem { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: none; } }
+  @keyframes lgWord { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  .stage-controls { position: absolute; right: var(--s-4); bottom: var(--s-4); display: flex; gap: var(--s-2); }
+  .stage-controls [hidden] { display: none; }
+  .stage-controls .btn { background: rgba(255,255,255,.92); }
+  .stage.static .stage-scene, .stage.static .hud { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .stage { height: var(--stage-compact); }
+    .stage-logo .lg-wedge, .stage-logo .lg-stem, .stage-logo .lg-word { opacity: 1 !important; }
+  }
   @media (max-width: 640px) {
+    .stage { --stage-h: 620px; --stage-compact: 200px; }
+    .hud-pot b { font-size: 1.6rem; }
     .hud-card { min-width: 0; padding: 6px 9px; }
     .hud-card .rl { display: none; }
     .hud-card .amt { font-size: 0.95rem; }
-    .skip { left: 50%; right: auto; transform: translateX(-50%); }
+    .stage-controls { left: 0; right: 0; justify-content: center; bottom: var(--s-3); }
+    .stage.logo .stage-controls { left: auto; right: var(--s-3); justify-content: flex-end; }
+    .stage.logo .stage-logo { align-items: flex-start; padding-top: 44px; }
   }
 </style>
 </head>
 <body>
-<div id="intro" aria-hidden="true">
-  <div id="introScene"></div>
-  <div class="hud" id="introHud">
-    <div class="hud-pot"><b id="potAmount">€5,200.00</b><p id="potLabel">Revenue received in August</p></div>
-  </div>
-  <button class="btn btn-sm skip" id="skipIntro" type="button">Skip intro</button>
-</div>
 <div class="page">
 <div class="top" id="top">
   <div class="container">
@@ -246,6 +247,18 @@
     </header>
   </div>
 </div>
+
+<section class="stage" id="stage" aria-label="Animated example: a month's revenue of €5,200 split between four people">
+  <div class="stage-scene" id="introScene"></div>
+  <div class="hud" id="introHud" aria-hidden="true">
+    <div class="hud-pot"><b id="potAmount">€5,200.00</b><p id="potLabel">Revenue received in August</p></div>
+  </div>
+  <div class="stage-logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 317.8 92.0" width="318" height="92" focusable="false"><defs><mask id="lgGaps" maskUnits="userSpaceOnUse" x="0" y="0" width="317.8" height="92.0"><rect width="317.8" height="92.0" fill="#fff"/><line x1="35.36" y1="56.60" x2="26.21" y2="90.76" stroke="#000" stroke-width="5.40"/><line x1="35.36" y1="56.60" x2="33.51" y2="21.29" stroke="#000" stroke-width="5.40"/><line x1="35.36" y1="56.60" x2="69.52" y2="65.75" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="264.52" y2="90.76" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="271.82" y2="21.29" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="307.82" y2="65.75" stroke="#000" stroke-width="5.40"/></mask></defs><g mask="url(#lgGaps)"><path d="M35.36,56.60 L26.73,88.82 A33.36,33.36 0 0 1 33.61,23.29 Z" fill="#D99A2B" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:0ms"/><path d="M35.36,56.60 L33.61,23.29 A33.36,33.36 0 0 1 67.58,65.23 Z" fill="#22797A" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:90ms"/><path d="M35.36,56.60 L67.58,65.23 A33.36,33.36 0 0 1 26.73,88.82 Z" fill="#7D8BA3" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:180ms"/><path d="M273.67,56.60 L265.03,88.82 A33.36,33.36 0 0 1 271.92,23.29 Z" fill="#D99A2B" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:520ms"/><path d="M273.67,56.60 L271.92,23.29 A33.36,33.36 0 0 1 305.89,65.23 Z" fill="#22797A" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:610ms"/><path d="M273.67,56.60 L305.89,65.23 A33.36,33.36 0 0 1 265.03,88.82 Z" fill="#7D8BA3" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:700ms"/></g><rect x="58.03" y="4.28" width="19.44" height="84.00" rx="2.33" fill="#6E3D7C" class="lg-stem" style="animation-delay:260ms"/><rect x="296.34" y="23.24" width="19.44" height="65.04" rx="2.33" fill="#6E3D7C" class="lg-stem" style="animation-delay:780ms"/><path d="M84.18799999999999 88.28V24.92H103.62799999999999V88.28ZM93.788 20.36Q88.268 20.36 85.328 18.019999999999996Q82.388 15.679999999999993 82.388 11.239999999999995Q82.388 6.679999999999993 85.328 4.339999999999996Q88.268 2.0 93.788 2.0Q99.428 2.0 102.368 4.399999999999999Q105.30799999999999 6.799999999999997 105.30799999999999 11.239999999999995Q105.30799999999999 15.560000000000002 102.368 17.96Q99.428 20.36 93.788 20.36Z M138.188 89.96000000000001Q129.06799999999998 89.96000000000001 121.98799999999999 86.30000000000001Q114.90799999999999 82.64 110.94799999999998 75.25999999999999Q106.98799999999999 67.88 106.98799999999999 56.72Q106.98799999999999 45.080000000000005 111.12799999999999 37.7Q115.26799999999999 30.32 122.40799999999999 26.780000000000005Q129.54799999999997 23.24000000000001 138.54799999999997 23.24000000000001Q147.908 23.24000000000001 154.928 26.900000000000006Q161.94799999999998 30.560000000000002 165.84799999999998 37.94Q169.748 45.32 169.748 56.6Q169.748 68.24000000000001 165.608 75.62Q161.468 83.0 154.32799999999997 86.48Q147.188 89.96000000000001 138.188 89.96000000000001ZM138.66799999999998 75.68Q142.38799999999998 75.68 144.908 73.58000000000001Q147.428 71.48 148.748 67.4Q150.06799999999998 63.32 150.06799999999998 57.68000000000001Q150.06799999999998 51.440000000000005 148.628 47.18000000000001Q147.188 42.92 144.488 40.64Q141.78799999999998 38.36 137.94799999999998 38.36Q134.34799999999998 38.36 131.82799999999997 40.46Q129.308 42.56 127.98799999999999 46.64Q126.66799999999998 50.720000000000006 126.66799999999998 56.480000000000004Q126.66799999999998 65.6 129.84799999999998 70.64Q133.028 75.68 138.66799999999998 75.68Z M211.14799999999997 89.96000000000001Q205.748 89.96000000000001 201.66799999999998 87.56Q197.58799999999997 85.16 194.88799999999998 80.42Q192.188 75.68 190.868 68.72H190.028V88.28H173.10799999999998V65.96000000000001V4.280000000000001H192.54799999999997V22.88000000000001Q192.54799999999997 26.120000000000005 192.248 29.840000000000003Q191.94799999999998 33.56 191.408 37.52Q190.868 41.480000000000004 190.14799999999997 45.56H191.22799999999998Q192.308 37.64 195.06799999999998 32.72Q197.82799999999997 27.800000000000004 202.14799999999997 25.520000000000007Q206.468 23.24000000000001 211.98799999999997 23.24000000000001Q219.06799999999998 23.24000000000001 224.28799999999998 26.840000000000007Q229.50799999999998 30.440000000000005 232.38799999999998 37.64Q235.26799999999997 44.84 235.26799999999997 55.760000000000005Q235.26799999999997 67.4 232.08799999999997 74.96000000000001Q228.908 82.52 223.44799999999998 86.24000000000001Q217.98799999999997 89.96000000000001 211.14799999999997 89.96000000000001ZM204.308 74.48Q207.908 74.48 210.428 72.14Q212.94799999999998 69.8 214.26799999999997 65.9Q215.58799999999997 62.0 215.58799999999997 57.32000000000001Q215.58799999999997 52.64 214.38799999999998 48.56Q213.188 44.480000000000004 210.66799999999998 41.96000000000001Q208.14799999999997 39.440000000000005 204.308 39.440000000000005Q202.628 39.440000000000005 200.88799999999998 40.040000000000006Q199.14799999999997 40.64 197.64799999999997 41.900000000000006Q196.14799999999997 43.160000000000004 194.94799999999998 45.14Q193.748 47.120000000000005 193.028 49.940000000000005Q192.308 52.760000000000005 192.308 56.36V57.2Q192.308 61.64 193.32799999999997 64.88Q194.34799999999998 68.12 196.02799999999996 70.28Q197.70799999999997 72.44 199.868 73.46000000000001Q202.028 74.48 204.308 74.48Z" fill="#1A2740" class="lg-word" style="animation-delay:360ms"/></svg></div>
+  <div class="stage-controls">
+    <button class="btn btn-sm" id="skipIntro" type="button" hidden>Skip animation</button>
+    <button class="btn btn-sm" id="replayIntro" type="button" hidden>Replay</button>
+  </div>
+</section>
 
 <div class="container">
   <main>
@@ -434,45 +447,69 @@
 
 <script src="calculator/engine.js"></script>
 <script>
-// Landing intro controller: shows the 3D intro (assets/intro3d.js) once per visit, then reveals the page
+// Landing stage controller: plays the 3D payout (assets/intro3d.js) when the stage is on screen, then shows the logo
 (function () {
-  var html = document.documentElement, intro = document.getElementById('intro');
-  if (!html.classList.contains('intro') || !intro || !window.DiobaEngine) {
-    html.classList.remove('intro'); if (intro) intro.remove();
-    window.diobaIntro = Promise.resolve(); return;
-  }
+  var stage = document.getElementById('stage');
   var resolveIntro; window.diobaIntro = new Promise(function (r) { resolveIntro = r; });
-  var done = false;
-  function finish() {
-    if (done) return; done = true; window.diobaIntroDone = true;
-    try { sessionStorage.setItem('dioba-intro', '1'); } catch (e) {}
-    document.removeEventListener('keydown', onKey);
-    intro.classList.add('leaving');
-    html.classList.remove('intro');
-    try { window.dispatchEvent(new Event('dioba-intro-end')); } catch (e) {}
-    setTimeout(function () { intro.remove(); resolveIntro(); }, 620);
+  if (!stage) { resolveIntro(); return; }
+  var sceneEl = document.getElementById('introScene'), hud = document.getElementById('introHud');
+  var skipBtn = document.getElementById('skipIntro'), replayBtn = document.getElementById('replayIntro');
+  var api = null, state = 'idle', token = 0;
+
+  function showLogo() {
+    if (state === 'logo') return;
+    state = 'logo'; token++;
+    if (api) api.freeze();
+    stage.classList.remove('logo'); void stage.offsetWidth; stage.classList.add('logo');
+    skipBtn.hidden = true;
+    replayBtn.hidden = stage.classList.contains('static');
+    if (window.scrollY < 40) stage.classList.add('compact');
+    resolveIntro();
   }
-  function onKey(e) { if (e.key === 'Escape') finish(); }
-  document.addEventListener('keydown', onKey);
-  document.getElementById('skipIntro').addEventListener('click', finish);
-  window.diobaIntroFinish = finish;
-  // On a slow connection, don't keep people waiting for the 3D files
-  setTimeout(function () { if (!window.diobaIntroStarted) finish(); }, 3500);
+  function goStatic() { stage.classList.add('static'); if (api) { api.teardown(); api = null; } state = 'idle'; showLogo(); }
+
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce || !window.DiobaEngine) { goStatic(); return; }
+
+  function load3D(cb) {
+    if (window.diobaLoad3D) return cb(window.diobaLoad3D);
+    window.addEventListener('dioba-3d-ready', function () { cb(window.diobaLoad3D); }, { once: true });
+  }
+  function start() {
+    var my = ++token; state = 'loading';
+    stage.classList.remove('logo', 'compact', 'static');
+    skipBtn.hidden = false; replayBtn.hidden = true;
+    var slow = setTimeout(function () { if (token === my && state === 'loading') goStatic(); }, 4000);
+    load3D(function (load) {
+      load().then(function (mod) {
+        if (token !== my) return;
+        clearTimeout(slow);
+        api = mod.run({
+          host: sceneEl, hud: hud,
+          potAmount: document.getElementById('potAmount'), potLabel: document.getElementById('potLabel'),
+          onDone: function () { if (token === my) showLogo(); }
+        });
+        if (!api) goStatic(); else state = 'playing';
+      }).catch(function () { if (token === my) goStatic(); });
+    });
+  }
+  skipBtn.addEventListener('click', showLogo);
+  replayBtn.addEventListener('click', function () {
+    if (api) { api.teardown(); api = null; }
+    state = 'idle'; replayBtn.hidden = true;
+    stage.classList.remove('compact', 'logo');
+    setTimeout(start, 850);   // wait for the stage to grow back
+  });
+  // Play once the stage is on screen
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { io.disconnect(); start(); } }, { threshold: 0.3 });
+    io.observe(stage);
+  } else start();
 })();
 </script>
 <script type="module">
-  if (window.diobaIntroFinish && document.getElementById('intro')) {
-    import('./assets/intro3d.js').then(function (mod) {
-      if (window.diobaIntroDone) return;
-      mod.run({
-        finish: window.diobaIntroFinish,
-        host: document.getElementById('introScene'),
-        hud: document.getElementById('introHud'),
-        potAmount: document.getElementById('potAmount'),
-        potLabel: document.getElementById('potLabel')
-      });
-    }).catch(function () { window.diobaIntroFinish(); });
-  }
+  window.diobaLoad3D = function () { return import('./assets/intro3d.js'); };
+  window.dispatchEvent(new Event('dioba-3d-ready'));
 </script>
 <script>
 (function () {
