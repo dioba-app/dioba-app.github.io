@@ -11,7 +11,8 @@ Plain HTML, CSS and JavaScript. No build step.
 - `tests/engine.test.js`: run `node tests/engine.test.js` to check the calculator math
 - `server/`: the API behind sign-ups, the admin page and Sync licences. See `server/README.md`. Tests: `python3 tests/api_test.py`
 - `reserve.html`, `sheet.html`, `thanks.html`: the sign-up forms
-- `sync/`: Dioba Sync beta, the Google Sheet with Steam sync. See `sync/README.md`. Tests: `node tests/sync.test.js` and `node tests/sync.sheet.test.js`
+- `app/`: Dioba Sync web app, server prototype (Steam sales into SQLite, encrypted keys, daily timer). See `app/README.md`. Tests: `node tests/app_sync.test.js`
+- `sync/`: the earlier Google Sheet version of Dioba Sync (superseded), the Google Sheet with Steam sync. See `sync/README.md`. Tests: `node tests/sync.test.js` and `node tests/sync.sheet.test.js`
 
 Test locally: `python3 -m http.server` in this folder, then open http://localhost:8000.
 After editing on GitHub, run `sudo dioba-update-site` on the server.

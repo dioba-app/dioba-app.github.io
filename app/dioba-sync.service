@@ -1,0 +1,24 @@
+[Unit]
+Description=Dioba Sync: download new and changed Steam sales for every studio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dioba-app
+Group=dioba-app
+Environment=DIOBA_APP_DB=/var/lib/dioba-app/dioba-app.db
+Environment=DIOBA_APP_SECRET_FILE=/etc/dioba-app/secret.key
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /opt/dioba-app/cli.js sync --all
+TimeoutStartSec=2h
+
+# Can write only its own database folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/dioba-app
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

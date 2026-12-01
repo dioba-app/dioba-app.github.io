@@ -1,0 +1,66 @@
+#!/bin/sh
+# Installs or updates the Dioba Sync prototype on this server. Run as root from the repo:
+#   sh /var/www/dioba/app/install-app.sh
+# Safe to run again after every update: it copies the new code; the database and secret key stay.
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then echo "Run it as root." >&2; exit 1; fi
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js is not installed. Install Node.js 22 LTS or newer (https://nodejs.org/en/download), then run this again." >&2
+  exit 1
+fi
+node -e '
+const [a, b] = process.versions.node.split(".").map(Number);
+if (a < 22 || (a === 22 && b < 13)) { console.error("Node.js " + process.version + " is too old: Dioba Sync needs 22.13 or newer (Node 22 LTS or 24 LTS)."); process.exit(1); }
+require("node:sqlite");
+console.log("Node.js " + process.version + " with built-in SQLite: OK");
+'
+
+if ! id dioba-app >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin dioba-app
+  echo "Created system user dioba-app"
+fi
+
+install -d -m 755 /opt/dioba-app /opt/dioba-app/lib
+install -m 644 "$HERE/cli.js" /opt/dioba-app/cli.js
+install -m 644 "$HERE"/lib/*.js /opt/dioba-app/lib/
+install -m 644 "$HERE/package.json" /opt/dioba-app/package.json
+install -d -o dioba-app -g dioba-app -m 750 /var/lib/dioba-app
+install -d -o root -g dioba-app -m 750 /etc/dioba-app
+
+# The key that encrypts studios' Steam keys. Created once; never overwritten.
+if [ ! -f /etc/dioba-app/secret.key ]; then
+  umask 077
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex") + "\n")' > /etc/dioba-app/secret.key
+  echo "Created /etc/dioba-app/secret.key. Back it up somewhere safe: without it, saved Steam keys can't be read."
+fi
+chown root:dioba-app /etc/dioba-app/secret.key
+chmod 640 /etc/dioba-app/secret.key
+
+# A command for root: runs the tool as the dioba-app user with the right paths
+cat > /usr/local/bin/dioba-app <<'SH'
+#!/bin/sh
+exec runuser -u dioba-app -- env DIOBA_APP_DB=/var/lib/dioba-app/dioba-app.db DIOBA_APP_SECRET_FILE=/etc/dioba-app/secret.key \
+  node --disable-warning=ExperimentalWarning /opt/dioba-app/cli.js "$@"
+SH
+chmod 755 /usr/local/bin/dioba-app
+
+install -m 644 "$HERE/dioba-sync.service" /etc/systemd/system/dioba-sync.service
+install -m 644 "$HERE/dioba-sync.timer" /etc/systemd/system/dioba-sync.timer
+systemctl daemon-reload
+systemctl enable --now dioba-sync.timer >/dev/null 2>&1
+
+dioba-app init >/dev/null
+echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer)"
+cat <<'TXT'
+
+Try it:
+  dioba-app add-studio "Studio name" lead@studio.example
+  dioba-app set-key 1          (paste the Financial Web API key; it's checked with Steam, then saved encrypted)
+  dioba-app sync 1
+  dioba-app report 1
+  dioba-app studios
+Daily runs: systemctl list-timers dioba-sync.timer   Logs: journalctl -u dioba-sync -n 50
+TXT

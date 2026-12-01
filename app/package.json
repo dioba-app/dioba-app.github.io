@@ -1,0 +1,10 @@
+{
+  "name": "dioba-sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dioba Sync prototype: Steam financial sales into SQLite, per studio, with encrypted keys",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.13" },
+  "bin": { "dioba-app": "cli.js" },
+  "scripts": { "test": "node ../tests/app_sync.test.js" }
+}
