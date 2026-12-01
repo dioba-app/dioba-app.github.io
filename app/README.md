@@ -1,4 +1,4 @@
-# Dioba Sync: server prototype
+# Dioba Sync web app
 
 The Dioba Sync web app from the plan, at **https://dioba.app/studio/**. Studios log in with an emailed link (no
 passwords), connect Steam, and see their monthly revenue. Every morning a timer downloads new and changed Steam sales.
