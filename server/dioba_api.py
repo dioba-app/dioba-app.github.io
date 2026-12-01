@@ -424,6 +424,29 @@ def admin_page(store, token, notice=''):
                 % (action, esc(token), esc(key), esc(label)))
 
     pay_label = {'yes': 'Yes', 'maybe': 'Maybe', 'no': 'No', '': ''}
+
+    # "Email the people who said yes": the plan's next step after counting the gate
+    subject = 'Dioba Sync beta: three quick questions'
+    body = ('Hi,\n\nThank you for reserving a founding spot in Dioba Sync. Before the beta starts, three quick questions:\n\n'
+            '1. Is your game earning on Steam now?\n'
+            '2. How many people are on your revenue share?\n'
+            '3. Would you be comfortable pasting a Steam financial API key into your own copy of a Google Sheet? '
+            'It stays in that sheet and is only sent to Steam. How it works: https://dioba.app/sync.html\n\n'
+            'A short reply is perfect.\n\nThanks,\nMarko\nhello@dioba.app')
+
+    def email_group(label, rows):
+        emails = sorted({r['email'] for r in rows})
+        if not emails:
+            return '<tr><td>%s</td><td class="n">0</td><td colspan="2" class="no">Nobody yet</td></tr>' % esc(label)
+        mailto = 'mailto:?bcc=%s&subject=%s&body=%s' % (urllib.parse.quote(','.join(emails), safe='@,'),
+                                                       urllib.parse.quote(subject), urllib.parse.quote(body))
+        return ('<tr><td>%s</td><td class="n">%d</td><td><a class="btn btn-sm" href="%s">Write to them (Bcc)</a></td>'
+                '<td><textarea class="emails" readonly rows="1" aria-label="%s emails">%s</textarea></td></tr>'
+                % (esc(label), len(emails), esc(mailto), esc(label), esc(', '.join(emails))))
+
+    email_rows = (email_group('Said yes to €99', [r for r in res if r['pay99'] == 'yes']) +
+                  email_group('Said maybe', [r for r in res if r['pay99'] == 'maybe']) +
+                  email_group('Earning on Steam now', [r for r in res if r['on_steam'] == 'yes']))
     res_rows = ''.join(
         '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="n">%s</td><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td></tr>'
         % (esc(r['created_at'][:10]), esc(r['email']), esc(r['name']), esc(r['studio']), esc(r['game']), esc(r['team_size']),
@@ -454,6 +477,7 @@ def admin_page(store, token, notice=''):
  form{margin:0} .new{display:flex;flex-wrap:wrap;gap:var(--s-3);align-items:flex-end;margin-bottom:var(--s-4)}
  .new label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--ink-soft)}
  .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-4);flex-wrap:wrap}
+ textarea.emails{width:100%%;min-width:16rem;font:inherit;font-size:.82rem;border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;resize:vertical;color:var(--ink-soft)}
 </style></head><body><div class="container">
 <header class="site-header"><a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a><span class="small">Admin</span></header>
 <main>
@@ -465,6 +489,9 @@ def admin_page(store, token, notice=''):
 %(gate1)s%(gate2)s
 <tr><td>Reservations in total</td><td class="n">%(total)s</td><td>%(maybe)s said maybe, %(steam)s earn on Steam now</td><td></td></tr>
 <tr><td>Google Sheet requests</td><td class="n">%(sheet)s</td><td></td><td></td></tr></table></div>
+<h2>Email the people who reserved</h2>
+<p class="sub">Opens your email app with everyone in Bcc and a draft asking the plan's three questions. Edit it before sending; nothing is sent from here.</p>
+<div class="wrap"><table><tr><th>Who</th><th>People</th><th></th><th>Addresses (to copy)</th></tr>%(emails)s</table></div>
 <h2>Import from Google Forms</h2>
 <p class="sub">In Google Forms, open <b>Responses</b>, choose <b>Download responses (.csv)</b>, then upload the file here. Columns are found from the question titles. People already in the database are left as they are, so importing twice is safe.</p>
 <form class="new" method="post" action="/admin/import" id="importForm"><input type="hidden" name="token" value="%(token)s"><textarea name="csv" id="importCsv" hidden></textarea>
@@ -496,7 +523,7 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
         'gate1': gate_row('"Yes" answers', g['yes'], '10', g['yes'] >= 10),
         'gate2': gate_row('Different studios among them', g['studios'], '7', g['studios'] >= 7),
         'total': g['reservations'], 'maybe': g['maybe'], 'steam': g['on_steam'], 'sheet': g['sheet'],
-        'res': res_rows, 'sheetrows': sheet_rows, 'lic': lic_rows, 'token': esc(token), 'plans': plan_opts,
+        'res': res_rows, 'sheetrows': sheet_rows, 'emails': email_rows, 'lic': lic_rows, 'token': esc(token), 'plans': plan_opts,
     }
 
 

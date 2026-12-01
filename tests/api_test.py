@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from html import unescape as html_unescape
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'server'))
 import dioba_api  # noqa: E402
@@ -261,6 +262,22 @@ class ApiTest(unittest.TestCase):
         self.assertIn('Import from Google Forms', body)
         self.assertEqual(self.req('POST', '/admin/import', data={'kind': 'reserve', 'csv': self.FORMS_CSV}, auth=auth)[0], 403)
         self.assertEqual(self.req('POST', '/admin/import', data={'token': tok, 'kind': 'reserve', 'csv': self.FORMS_CSV})[0], 401)
+
+    def test_32_admin_email_helper_lists_yes_people_in_bcc(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        self.reserve('bcc.one@example.com', studio='One', pay='yes')
+        self.reserve('bcc.two@example.com', studio='Two', pay='yes', on_steam='yes')
+        body = self.req('GET', '/admin', auth='admin:correct horse battery')[1]
+        self.assertIn('Email the people who reserved', body)
+        m = re.search(r'href="(mailto:\?bcc=[^"]+)"', body)
+        self.assertIsNotNone(m)
+        link = html_unescape(m.group(1))
+        q = urllib.parse.parse_qs(link.split('?', 1)[1])
+        bcc = q['bcc'][0].split(',')
+        self.assertIn('bcc.one@example.com', bcc)
+        self.assertIn('bcc.two@example.com', bcc)
+        self.assertIn('Is your game earning on Steam now?', q['body'][0])
+        self.assertNotIn('maybe', ','.join(bcc))
 
     def test_21_passwords_hash_and_verify(self):
         h = dioba_api.hash_password('secret-password-1')
