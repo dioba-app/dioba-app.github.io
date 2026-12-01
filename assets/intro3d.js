@@ -1,0 +1,414 @@
+/*
+ * Dioba landing intro, in 3D.
+ * A glass jar holding one month's revenue opens, tips forward and deals its coins and notes
+ * onto each person's pedestal. Amounts come from the calculator engine, so they are exact.
+ * Loaded only when the intro plays (see the controller script in index.html).
+ */
+import * as THREE from './vendor/three.module.min.js';
+
+export function run(opts) {
+  var finish = opts.finish;            // ends the intro and reveals the page
+  var host = opts.host;                // element the canvas goes into
+  var hud = opts.hud;                  // element for the HTML labels
+  var potAmount = opts.potAmount, potLabel = opts.potLabel;
+
+  // ---------- Data ----------
+  var r = window.DiobaEngine.compute(window.DiobaEngine.exampleInput());
+  var m = r.months[r.months.length - 1];
+  var PERSON = [
+    { hex: 0x6E3D7C, css: '#6E3D7C' },
+    { hex: 0x22797A, css: '#22797A' },
+    { hex: 0xD99A2B, css: '#D99A2B' }
+  ];
+  var list = [];
+  r.team.forEach(function (p, i) {
+    if (p.share > 0) {
+      var c = PERSON[list.length];
+      list.push({ name: p.name, role: p.role + ', ' + Math.round(p.share * 100) + '%', amount: m.payouts[i].amount, hex: c.hex, css: c.css });
+    }
+  });
+  list.push({ name: 'Studio', role: 'Keeps the rest', amount: m.studio, hex: 0x5F6C85, css: '#5F6C85' });
+
+  var CHIPS = 20;
+  list.forEach(function (x) {
+    x.n = Math.max(1, Math.round(x.amount / m.revenue * CHIPS));
+    var each = Math.floor(x.amount / x.n * 100) / 100;
+    x.values = [];
+    for (var k = 0; k < x.n; k++) x.values.push(k === x.n - 1 ? Math.round((x.amount - each * (x.n - 1)) * 100) / 100 : each);
+    x.got = 0; x.stackY = 0.31; x.count = 0;
+  });
+  var queue = [], round = 0, more = true;
+  while (more) {
+    more = false;
+    list.forEach(function (x) { if (round < x.n) { queue.push({ x: x, v: x.values[round] }); more = true; } });
+    round++;
+  }
+
+  function money(n) { return '€' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var seed = 11; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function easeOutBack(t) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+  function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+
+  // ---------- Renderer, scene, light ----------
+  var renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+  catch (e) { finish(); return; }
+  var small = Math.min(window.innerWidth, window.innerHeight) < 600;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.appendChild(renderer.domElement);
+
+  var PAPER = 0xF6F7F9;
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(PAPER);
+  scene.fog = new THREE.Fog(PAPER, 20, 38);
+
+  // Studio-style reflections for the metal and glass
+  var pmrem = new THREE.PMREMGenerator(renderer);
+  var envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.BoxGeometry(24, 24, 24), new THREE.MeshBasicMaterial({ color: 0xA7AFBE, side: THREE.BackSide })));
+  function panel(w, h, x, y, z, k) {
+    var p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
+    p.position.set(x, y, z); p.lookAt(0, 0, 0); envScene.add(p);
+  }
+  panel(12, 5, 0, 10, 0, 7); panel(5, 9, -10, 3, 4, 3.5); panel(5, 9, 10, 4, -3, 4.5); panel(10, 3, 0, 2, 10, 2.5);
+  var envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe3ea, 0.8));
+  var sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(5, 11, 7);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  var sc = sun.shadow.camera; sc.left = -9; sc.right = 9; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 32;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.13 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+  // ---------- Materials ----------
+  function canvasTex(w, h, draw) {
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  }
+  var coinFace = canvasTex(256, 256, function (g) {
+    var grd = g.createRadialGradient(96, 84, 8, 128, 128, 132);
+    grd.addColorStop(0, '#FCE6A6'); grd.addColorStop(0.55, '#E5B04A'); grd.addColorStop(1, '#B8801D');
+    g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#A9731A'; g.lineWidth = 9; g.beginPath(); g.arc(128, 128, 106, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#A9731A'; g.font = 'bold 132px system-ui, -apple-system, Segoe UI, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('€', 126, 138);
+  });
+  var noteTex = canvasTex(256, 128, function (g) {
+    g.fillStyle = '#2E8C7E'; g.fillRect(0, 0, 256, 128);
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 5; g.strokeRect(10, 10, 236, 108);
+    g.beginPath(); g.arc(128, 64, 30, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = 'bold 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('€', 128, 66); g.font = 'bold 22px system-ui, sans-serif'; g.fillText('100', 40, 34); g.fillText('100', 216, 96);
+  });
+  var coinEdge = new THREE.MeshStandardMaterial({ color: 0xE6AE45, metalness: 1, roughness: 0.3 });
+  var coinFaceMat = new THREE.MeshStandardMaterial({ map: coinFace, metalness: 0.65, roughness: 0.28, emissive: 0x3a2400, emissiveIntensity: 0.25 });
+  var coinMats = [coinEdge, coinFaceMat, coinFaceMat];
+  var coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.075, 36);
+  var noteMat = new THREE.MeshStandardMaterial({ map: noteTex, roughness: 0.65 });
+  var noteGeo = new THREE.BoxGeometry(0.86, 0.026, 0.43);
+  var COIN_H = 0.075, NOTE_H = 0.026;
+
+  // ---------- Layout ----------
+  var aspect = window.innerWidth / window.innerHeight;
+  var portrait = aspect < 0.9;
+  var JZ = portrait ? -1.2 : -0.9;
+  var spots = portrait
+    ? [[-1.35, 2.0], [1.35, 2.0], [-1.35, 4.25], [1.35, 4.25]]
+    : [[-3.75, 2.4], [-1.25, 2.4], [1.25, 2.4], [3.75, 2.4]];
+
+  // ---------- Jar ----------
+  var jarPivot = new THREE.Group(); jarPivot.position.set(0, 0, JZ + 1.12); scene.add(jarPivot);
+  var jar = new THREE.Group(); jar.position.set(0, 0, -1.12); jarPivot.add(jar);
+  var profile = [[0, 0.02], [0.96, 0.02], [1.09, 0.12], [1.13, 0.36], [1.13, 2.45], [1.03, 2.76], [0.84, 2.93], [0.81, 3.04], [0.85, 3.09], [0.85, 3.2], [0.81, 3.22]]
+    .map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+  var glass = new THREE.MeshPhysicalMaterial({
+    color: 0xE6F2F3, metalness: 0, roughness: 0.04, transparent: true, opacity: 0.2,
+    clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false
+  });
+  var jarMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 72), glass);
+  jarMesh.renderOrder = 2; jar.add(jarMesh);
+  var rimMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.55, clearcoat: 1 });
+  var rim = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.035, 12, 72), rimMat); rim.rotation.x = Math.PI / 2; rim.position.y = 3.2; jar.add(rim);
+  var base = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.05, 12, 72), rimMat); base.rotation.x = Math.PI / 2; base.position.y = 0.08; jar.add(base);
+
+  // Lid
+  var lid = new THREE.Group(); lid.position.set(0, 3.36, 0); jar.add(lid);
+  var inkMetal = new THREE.MeshStandardMaterial({ color: 0x1A2740, metalness: 0.55, roughness: 0.3 });
+  var lidTop = new THREE.Mesh(new THREE.CylinderGeometry(0.93, 0.93, 0.3, 56), inkMetal); lidTop.castShadow = true; lid.add(lidTop);
+  var lidRidge = new THREE.Mesh(new THREE.TorusGeometry(0.93, 0.04, 8, 56), inkMetal); lidRidge.rotation.x = Math.PI / 2; lidRidge.position.y = 0.08; lid.add(lidRidge);
+
+  // Money inside the jar
+  var inside = [];
+  for (var y = 0.12; y < 2.35; y += 0.085) {
+    var perLayer = 3 + Math.floor(rnd() * 3);
+    for (var k = 0; k < perLayer; k++) {
+      var a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 0.72;
+      inside.push({ note: rnd() < 0.16, x: Math.cos(a) * d, y: y + rnd() * 0.04, z: Math.sin(a) * d, rx: (rnd() - 0.5) * 0.7, rz: (rnd() - 0.5) * 0.7, ry: rnd() * Math.PI });
+    }
+  }
+  var nCoins = inside.filter(function (i) { return !i.note; }).length;
+  var coinsIn = new THREE.InstancedMesh(coinGeo, coinMats, nCoins);
+  var notesIn = new THREE.InstancedMesh(noteGeo, noteMat, inside.length - nCoins);
+  coinsIn.castShadow = notesIn.castShadow = true;
+  var tmp = new THREE.Object3D(), ci = 0, ni = 0;
+  inside.forEach(function (it) {
+    tmp.position.set(it.x, it.y, it.z); tmp.rotation.set(it.rx, it.ry, it.rz); tmp.scale.set(1, 1, 1); tmp.updateMatrix();
+    if (it.note) { it.mesh = notesIn; it.idx = ni++; } else { it.mesh = coinsIn; it.idx = ci++; }
+    it.mesh.setMatrixAt(it.idx, tmp.matrix); it.matrix = tmp.matrix.clone();
+  });
+  jar.add(coinsIn); jar.add(notesIn);
+  inside.sort(function (a, b) { return b.y - a.y; });   // top of the pile first
+  var hiddenCount = 0, zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  function drainTo(fraction) {
+    var target = Math.round(inside.length * fraction);
+    while (hiddenCount < target) {
+      var it = inside[hiddenCount++]; it.mesh.setMatrixAt(it.idx, zero); it.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  // ---------- Pedestals ----------
+  list.forEach(function (x, i) {
+    var g = new THREE.Group(); g.position.set(spots[i][0], 0, spots[i][1]); scene.add(g);
+    var mat = new THREE.MeshStandardMaterial({ color: x.hex, roughness: 0.42, metalness: 0.12 });
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.06, 0.28, 64), mat); body.position.y = 0.14; body.castShadow = body.receiveShadow = true; g.add(body);
+    var top = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.03, 64), new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.5 }));
+    top.position.y = 0.295; top.receiveShadow = true; g.add(top);
+    var ringMat = new THREE.MeshBasicMaterial({ color: x.hex, transparent: true, opacity: 0, depthWrite: false });
+    var ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 0.98, 64), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.32; g.add(ring);
+    x.group = g; x.ring = ring; x.ringT = -1;
+    g.position.y = -0.6; g.scale.setScalar(0.6);
+  });
+
+  // ---------- HUD labels ----------
+  // Wide screens: labels follow the pedestals. Narrow screens: a fixed 2x2 grid at the bottom.
+  var labelHost = hud;
+  if (portrait) { labelHost = document.createElement('div'); labelHost.className = 'hud-grid'; hud.appendChild(labelHost); }
+  list.forEach(function (x) {
+    var c = document.createElement('div'); c.className = 'hud-card';
+    c.innerHTML = '<div class="nm"><i></i><span></span></div><div class="rl"></div><div class="amt">€0.00</div>';
+    c.querySelector('i').style.background = x.css;
+    c.querySelector('span').textContent = x.name;
+    c.querySelector('.rl').textContent = x.role;
+    labelHost.appendChild(c); x.card = c; x.amtEl = c.querySelector('.amt');
+  });
+  potAmount.textContent = money(m.revenue);
+
+  // ---------- Camera ----------
+  var camera = new THREE.PerspectiveCamera(portrait ? 42 : 34, aspect, 0.1, 100);
+  var target = new THREE.Vector3(0, portrait ? 0.6 : 1.75, portrait ? 2.3 : 0.9);
+  var baseDist = 10, ELEV = portrait ? 0.62 : 0.5;
+  function fitDistance() {
+    var vf = THREE.MathUtils.degToRad(camera.fov);
+    var hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    var halfW = portrait ? 2.75 : 5.1, halfH = portrait ? 4.4 : 2.9;
+    return Math.max(halfW / Math.tan(hf / 2), halfH / Math.tan(vf / 2)) * (portrait ? 1.08 : 1.42);
+  }
+  function placeCamera(dist, elev, azim) {
+    camera.position.set(
+      target.x + dist * Math.cos(elev) * Math.sin(azim),
+      target.y + dist * Math.sin(elev),
+      target.z + dist * Math.cos(elev) * Math.cos(azim));
+    camera.lookAt(target);
+  }
+  function resize() {
+    var w = host.clientWidth || window.innerWidth, h = host.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    baseDist = fitDistance();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ---------- Flying money and effects ----------
+  var flying = [], bursts = [];
+  var G = new THREE.Vector3(0, -15, 0);
+  var sparkGeo = new THREE.BufferGeometry();
+  function spawnBurst(pos, color) {
+    var n = 14, positions = new Float32Array(n * 3), vel = [];
+    for (var i = 0; i < n; i++) {
+      positions[i * 3] = pos.x; positions[i * 3 + 1] = pos.y; positions[i * 3 + 2] = pos.z;
+      var a = Math.random() * Math.PI * 2, s = 1.2 + Math.random() * 1.6;
+      vel.push(new THREE.Vector3(Math.cos(a) * s, 2 + Math.random() * 2.5, Math.sin(a) * s));
+    }
+    var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    var mat = new THREE.PointsMaterial({ color: color, size: 0.09, transparent: true, opacity: 1, depthWrite: false });
+    var pts = new THREE.Points(geo, mat); scene.add(pts);
+    bursts.push({ pts: pts, vel: vel, t: 0 });
+  }
+  var mouthLocal = new THREE.Vector3(0, 3.25, 0);
+  function launch(q) {
+    var isNote = q.k % 3 === 1;
+    var mesh = new THREE.Mesh(isNote ? noteGeo : coinGeo, isNote ? noteMat : coinMats);
+    mesh.castShadow = true; scene.add(mesh);
+    var p0 = jar.localToWorld(mouthLocal.clone());
+    p0.x += (Math.random() - 0.5) * 0.5; p0.z += (Math.random() - 0.5) * 0.3;
+    var x = q.x, h = isNote ? NOTE_H : COIN_H;
+    var land = new THREE.Vector3(x.group.position.x + (Math.random() - 0.5) * 0.18, x.stackY + h / 2, x.group.position.z + (Math.random() - 0.5) * 0.18);
+    x.stackY += h;
+    var T = 0.8 + p0.distanceTo(land) * 0.035;
+    var v = land.clone().sub(p0).sub(G.clone().multiplyScalar(0.5 * T * T)).divideScalar(T);
+    var axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    var finalQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+    flying.push({ mesh: mesh, p0: p0, v: v, T: T, t: 0, axis: axis, spin: 11 + Math.random() * 7, finalQ: finalQ, land: land, q: q, landed: false, bounce: -1 });
+  }
+  var spinQ = new THREE.Quaternion();
+  function onLand(f) {
+    var x = f.q.x;
+    x.got = Math.round((x.got + f.q.v) * 100) / 100;
+    x.amtEl.textContent = money(x.got);
+    x.card.classList.remove('bump'); void x.card.offsetWidth; x.card.classList.add('bump');
+    x.ringT = 0;
+    spawnBurst(f.land, f.q.k % 3 === 1 ? 0x7FD1C2 : 0xF5C860);
+  }
+
+  // ---------- Timeline (seconds) ----------
+  var T_RISE = 0.35, T_LID = 1.5, T_TILT = 1.95, T_POUR = 2.35, GAP = 0.105;
+  var T_LAST = T_POUR + (queue.length - 1) * GAP;
+  var T_DONE = T_LAST + 1.25;            // last coin has landed
+  var T_END = T_DONE + 1.35;             // fade to the page
+  var launched = 0, left = m.revenue;
+  var lidState = { flying: false, v: new THREE.Vector3(), w: new THREE.Vector3(), pos: new THREE.Vector3(), rot: new THREE.Euler(), onGround: false };
+  var lidWorld = null;
+  var finalShown = false, cardsShown = false;
+
+  // ---------- Loop ----------
+  var clock = new THREE.Clock(), running = true, vproj = new THREE.Vector3();
+  function stop() {
+    if (!running) return; running = false;
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('dioba-intro-end', stop);
+    setTimeout(function () {
+      renderer.dispose(); envRT.dispose(); pmrem.dispose();
+      scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+    }, 600);
+  }
+  window.addEventListener('dioba-intro-end', stop);
+
+  function frame() {
+    if (!running) return;
+    requestAnimationFrame(frame);
+    var dt = Math.min(clock.getDelta(), 1 / 30);
+    var t = clock.elapsedTime;
+
+    // Camera: crane in, slow drift while pouring, gentle push at the end
+    var intro = ease(clamp01(t / 1.6));
+    var drift = clamp01((t - T_TILT) / (T_DONE - T_TILT));
+    var push = ease(clamp01((t - T_DONE) / 1.2));
+    var dist = baseDist * (1.38 - 0.38 * intro) * (1 - 0.06 * push);
+    var elev = ELEV + (1 - intro) * 0.28;
+    var azim = -0.38 * (1 - intro) + 0.12 * Math.sin(drift * Math.PI * 0.5) - 0.04 * push;
+    placeCamera(dist, elev, azim);
+
+    // Pedestals rise in, staggered
+    list.forEach(function (x, i) {
+      var p = clamp01((t - T_RISE - i * 0.12) / 0.7), e = easeOutBack(p);
+      x.group.position.y = -0.6 + 0.6 * e; x.group.scale.setScalar(0.6 + 0.4 * e);
+      if (x.ringT >= 0) {
+        x.ringT += dt;
+        var rp = x.ringT / 0.55;
+        x.ring.material.opacity = Math.max(0, 0.85 * (1 - rp));
+        x.ring.scale.setScalar(1 + rp * 0.45);
+        if (rp >= 1) x.ringT = -1;
+      }
+    });
+    if (!cardsShown && t > T_RISE + 0.7) { cardsShown = true; list.forEach(function (x) { x.card.classList.add('show'); }); }
+
+    // Lid pops off and tumbles to the floor
+    if (t >= T_LID && !lidState.flying) {
+      lidState.flying = true;
+      lid.updateWorldMatrix(true, false);
+      lidState.pos.setFromMatrixPosition(lid.matrixWorld);
+      jar.remove(lid); scene.add(lid); lid.position.copy(lidState.pos); lid.rotation.set(0, 0, 0);
+      lidState.v.set(-2.6, 6.2, -2.4); lidState.w.set(-5, 1.5, 6);
+    }
+    if (lidState.flying && !lidState.onGround) {
+      lidState.v.y -= 15 * dt;
+      lid.position.addScaledVector(lidState.v, dt);
+      lid.rotation.x += lidState.w.x * dt; lid.rotation.y += lidState.w.y * dt; lid.rotation.z += lidState.w.z * dt;
+      if (lid.position.y <= 0.15 && lidState.v.y < 0) {
+        if (Math.abs(lidState.v.y) > 2) { lidState.v.y *= -0.35; lidState.v.x *= 0.6; lidState.v.z *= 0.6; lidState.w.multiplyScalar(0.4); lid.position.y = 0.15; }
+        else { lidState.onGround = true; lid.position.y = 0.15; }
+      }
+    }
+    if (lidState.onGround) {   // settle flat
+      lid.rotation.x *= 0.85; lid.rotation.z *= 0.85;
+    }
+
+    // Jar tips forward to pour, then stands back up
+    var tilt = ease(clamp01((t - T_TILT) / 0.45)) * (1 - ease(clamp01((t - T_LAST - 0.15) / 0.6)));
+    jarPivot.rotation.x = 0.42 * tilt;
+    jarPivot.rotation.z = Math.sin(t * 7) * 0.012 * tilt;   // a little wobble while pouring
+
+    // Deal the money
+    while (launched < queue.length && t >= T_POUR + launched * GAP) {
+      var q = queue[launched]; q.k = launched; launched++;
+      launch(q);
+      left = Math.max(0, Math.round((left - q.v) * 100) / 100);
+      potAmount.textContent = money(left);
+      drainTo(launched / queue.length);
+    }
+    for (var i = flying.length - 1; i >= 0; i--) {
+      var f = flying[i];
+      f.t += dt;
+      if (!f.landed) {
+        var s = Math.min(f.t, f.T);
+        f.mesh.position.copy(f.p0).addScaledVector(f.v, s).addScaledVector(G, 0.5 * s * s);
+        spinQ.setFromAxisAngle(f.axis, f.spin * s);
+        var settle = clamp01((s / f.T - 0.62) / 0.38);
+        f.mesh.quaternion.copy(spinQ).slerp(f.finalQ, ease(settle));
+        if (f.t >= f.T) { f.landed = true; f.mesh.position.copy(f.land); f.mesh.quaternion.copy(f.finalQ); f.bounce = 0; onLand(f); }
+      } else if (f.bounce >= 0) {
+        f.bounce += dt;
+        var b = f.bounce / 0.3;
+        f.mesh.position.y = f.land.y + Math.sin(Math.min(1, b) * Math.PI) * 0.09 * (1 - b);
+        if (b >= 1) { f.mesh.position.y = f.land.y; f.bounce = -1; flying.splice(i, 1); }
+      }
+    }
+
+    // Sparks
+    for (var j = bursts.length - 1; j >= 0; j--) {
+      var bu = bursts[j]; bu.t += dt;
+      var arr = bu.pts.geometry.attributes.position.array;
+      for (var n = 0; n < bu.vel.length; n++) {
+        bu.vel[n].y -= 9 * dt;
+        arr[n * 3] += bu.vel[n].x * dt; arr[n * 3 + 1] += bu.vel[n].y * dt; arr[n * 3 + 2] += bu.vel[n].z * dt;
+      }
+      bu.pts.geometry.attributes.position.needsUpdate = true;
+      bu.pts.material.opacity = Math.max(0, 1 - bu.t / 0.6);
+      if (bu.t > 0.6) { scene.remove(bu.pts); bu.pts.geometry.dispose(); bu.pts.material.dispose(); bursts.splice(j, 1); }
+    }
+
+    // Final moment
+    if (!finalShown && t >= T_DONE) {
+      finalShown = true;
+      potAmount.textContent = money(0);
+      potLabel.textContent = 'Paid out to ' + list.length + ' people. Nothing left to work out.';
+      list.forEach(function (x) { x.ringT = 0; x.card.classList.add('done'); });
+    }
+    if (t >= T_END) { finish(); }
+
+    // Labels follow the pedestals
+    if (!portrait) list.forEach(function (x) {
+      vproj.set(x.group.position.x, 0, x.group.position.z + 1.12).project(camera);
+      x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
+      x.card.style.top = ((1 - vproj.y) / 2 * 100) + '%';
+    });
+
+    renderer.render(scene, camera);
+  }
+  window.diobaIntroStarted = true;
+  frame();
+}
