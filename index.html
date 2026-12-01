@@ -24,95 +24,106 @@
 <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "Organization", "name": "Dioba", "url": "https://dioba.app/", "logo": "https://dioba.app/assets/apple-touch-icon.png", "email": "hello@dioba.app"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it."}}, {"@type": "Question", "name": "Where are my numbers stored?", "acceptedAnswer": {"@type": "Answer", "text": "In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account."}}, {"@type": "Question", "name": "Does it work for itch.io, Epic or console sales?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam."}}, {"@type": "Question", "name": "What do \"from first euro\" and \"after recoupment\" mean?", "acceptedAnswer": {"@type": "Answer", "text": "\"From first euro\" shares are paid on every euro you receive. \"After recoupment\" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies."}}, {"@type": "Question", "name": "Is this legal or tax advice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant."}}, {"@type": "Question", "name": "Who makes Dioba?", "acceptedAnswer": {"@type": "Answer", "text": "An independent developer in Croatia. The name is the Croatian word for dividing something into shares. Write any time: hello@dioba.app."}}]}]</script>
 <script src="assets/site.js"></script>
 <style>
-  main section { padding: var(--s-9) 0; border-top: 1px solid var(--line); }
-  main section.hero { border-top: none; }
-  figure { margin: 0; }
-  .eyebrow { font-size: var(--t-small); font-weight: 600; color: var(--primary); margin: 0 0 var(--s-3); }
-  .section-head { max-width: 40rem; margin-bottom: var(--s-7); }
-  .section-head .h2 { margin-bottom: var(--s-4); }
+  /* Page rhythm */
+  main > section { padding: var(--s-9) 0; border-top: 1px solid var(--line); }
+  main > section { scroll-margin-top: 72px; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  main > section.hero { border-top: none; padding: var(--s-7) 0 var(--s-9); }
+  .section-head { max-width: 38rem; margin-bottom: var(--s-7); }
+  .section-head .h2 + .lead { margin-top: var(--s-4); }
+
+  /* Sticky header */
+  .top { position: sticky; top: 0; z-index: 10; background: var(--paper); border-bottom: 1px solid transparent; transition: border-color 200ms; }
+  .top.scrolled { border-bottom-color: var(--line); }
+  .top .site-header { border-bottom: none; }
 
   /* Hero */
-  .hero { padding: var(--s-8) 0 var(--s-9); display: grid; grid-template-columns: 1fr 1.05fr; gap: var(--s-8); align-items: center; }
-  .hero .h-hero { margin-bottom: var(--s-5); max-width: 15ch; }
-  .hero .lead { margin-bottom: var(--s-6); }
-  .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
-  .facts { list-style: none; padding: 0; margin: var(--s-6) 0 0; display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); font-size: var(--t-small); color: var(--ink-soft); }
-  .facts li { display: inline-flex; align-items: center; gap: var(--s-2); }
-  .facts svg { color: var(--primary); flex: none; }
+  .hero-head { display: grid; grid-template-columns: 1.15fr 1fr; gap: var(--s-8); align-items: end; margin-bottom: var(--s-7); }
+  .hero .h-hero { font-size: clamp(2.4rem, 4.8vw, 3.75rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 650; max-width: 14ch; }
+  .hero .lead { margin-bottom: var(--s-5); }
+  .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-5); }
+  .text-link { font-weight: 600; text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 1px; text-underline-offset: 5px; padding: 10px 0; }
+  .text-link:hover { text-decoration-color: currentColor; }
+  .hero-note { margin: var(--s-4) 0 0; }
 
-  /* Payout panel (hero product view) */
-  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: 0 1px 2px rgba(26,39,64,.04), 0 12px 32px -12px rgba(26,39,64,.12); overflow: hidden; }
-  .panel-top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--rule); }
-  .panel-top strong { font-weight: 600; }
-  .tag { font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
-  .panel-body { padding: var(--s-5); }
-  .total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-3); }
-  .total span { color: var(--ink-soft); font-size: var(--t-small); }
-  .total b { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.02em; }
-  .bar { display: flex; gap: 3px; height: 10px; margin-bottom: var(--s-5); }
-  .bar i { border-radius: 2px; }
-  .payouts { width: 100%; border-collapse: collapse; font-size: 0.925rem; }
-  .payouts th { text-align: left; font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); padding: 0 0 var(--s-2); border-bottom: 1px solid var(--rule); }
-  .payouts td { padding: var(--s-3) 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  .payouts tr:last-child td { border-bottom: none; }
-  .payouts .num { text-align: right; }
-  .payouts td.num { font-weight: 600; }
+  /* Live ledger */
+  .ledger { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); margin: 0; overflow: hidden; }
+  .ledger-bar { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-3) var(--s-4) var(--s-3) var(--s-5); border-bottom: 1px solid var(--rule); }
+  .ledger-title { font-weight: 600; white-space: nowrap; margin-right: auto; }
+  .ledger-title span { font-weight: 400; color: var(--ink-soft); }
+  .months { display: grid; grid-template-columns: repeat(8, auto); gap: 2px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-md); padding: 3px; }
+  .months button { position: relative; font: 600 0.85rem/1 var(--body); color: var(--ink-soft); background: none; border: 0; border-radius: 5px; padding: 0 12px; min-height: 32px; cursor: pointer; overflow: hidden; transition: background-color 150ms, color 150ms; }
+  .months button:hover { color: var(--ink); }
+  .months button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  .months button[aria-pressed="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--primary); transform-origin: left; transform: scaleX(0); }
+  .ledger.playing .months button[aria-pressed="true"]::after { animation: tick var(--step, 1900ms) linear forwards; }
+  @keyframes tick { to { transform: scaleX(1); } }
+  .play { display: inline-flex; align-items: center; gap: 6px; font: 600 0.85rem/1 var(--body); color: var(--ink-soft); background: none; border: 1px solid var(--line); border-radius: var(--r-md); min-height: 36px; padding: 0 12px; cursor: pointer; white-space: nowrap; }
+  .play:hover { color: var(--ink); border-color: var(--ink-soft); }
+
+  .ledger-stats { display: grid; grid-template-columns: 1fr 2fr; border-bottom: 1px solid var(--rule); }
+  .stat { padding: var(--s-4) var(--s-5); }
+  .stat + .stat { border-left: 1px solid var(--rule); }
+  .stat-label { font-size: var(--t-small); color: var(--ink-soft); margin: 0 0 var(--s-2); }
+  .stat-value { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.1; }
+  .stat-value small { font-size: 1rem; font-weight: 400; color: var(--ink-soft); letter-spacing: 0; }
+  .meter { height: 6px; border-radius: 3px; background: var(--rule); margin-top: var(--s-3); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--recoup); border-radius: 3px; transition: width 700ms cubic-bezier(.2,.7,.2,1), background-color 400ms; }
+  .meter.done i { background: var(--primary); }
+  .meter-note { font-size: var(--t-small); color: var(--ink-soft); margin: var(--s-2) 0 0; min-height: 1.5em; }
+
+  .ledger-body { padding: var(--s-5); }
+  .split { display: flex; gap: 3px; height: 10px; margin-bottom: var(--s-4); }
+  .split i { flex: 0 1 0; min-width: 0; border-radius: 2px; transition: flex-grow 700ms cubic-bezier(.2,.7,.2,1); }
+  .rows { width: 100%; border-collapse: collapse; }
+  .rows th { text-align: left; font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); padding: 0 0 var(--s-2); border-bottom: 1px solid var(--rule); }
+  .rows td { padding: var(--s-3) 0; border-bottom: 1px solid var(--rule); vertical-align: middle; transition: opacity 400ms; }
+  .rows tr:last-child td { border-bottom: none; }
+  .rows .num { text-align: right; padding-left: var(--s-4); }
+  .rows td.num { font-weight: 600; white-space: nowrap; }
+  .rows td.sofar { font-weight: 400; color: var(--ink-soft); }
   .who { display: flex; align-items: center; gap: var(--s-2); font-weight: 600; }
   .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-  .role { display: block; font-size: var(--t-micro); color: var(--ink-soft); font-weight: 400; padding-left: 16px; }
+  .role { display: block; font-size: var(--t-micro); color: var(--ink-soft); padding-left: 16px; }
   .terms { color: var(--ink-soft); font-size: var(--t-small); }
-  .panel-foot { padding: var(--s-3) var(--s-5); background: var(--paper); border-top: 1px solid var(--rule); font-size: var(--t-micro); color: var(--ink-soft); }
+  .rows tr.waiting td:not(:first-child) { opacity: .45; }
+  .rows tr.waiting .dot { opacity: .45; }
+  .rows tr.lit td { animation: lit 1400ms ease-out; }
+  @keyframes lit { from { background: #E3F0F0; } to { background: transparent; } }
+  .wait { font-weight: 400; color: var(--ink-soft); font-size: var(--t-small); }
 
   /* Steps */
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-6); counter-reset: step; }
-  .steps li { border-top: 2px solid var(--ink); padding-top: var(--s-5); counter-increment: step; }
-  .steps li::before { content: counter(step, decimal-leading-zero); display: block; font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); margin-bottom: var(--s-3); }
-  .steps .h3 { margin-bottom: var(--s-2); }
-  .steps p { margin: 0; color: var(--ink-soft); }
-
-  /* Recoupment chart */
-  .chart { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); }
-  .strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-4); align-items: end; height: 220px; border-bottom: 1px solid var(--line); }
-  .col { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
-  .col .amt { font-size: var(--t-micro); color: var(--ink-soft); text-align: center; margin-bottom: var(--s-1); }
-  .col .stack { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
-  .col .paid { background: var(--recoup); }
-  .col .shared { background: var(--primary); }
-  .months { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-4); margin-top: var(--s-2); }
-  .months span { text-align: center; font-size: var(--t-small); color: var(--ink-soft); }
-  .months span.mark { color: var(--ink); font-weight: 600; }
-  .key { display: flex; flex-wrap: wrap; gap: var(--s-5); margin-top: var(--s-5); font-size: var(--t-small); color: var(--ink-soft); }
-  .key span { display: inline-flex; align-items: center; gap: var(--s-2); }
-  .key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-7); counter-reset: step; }
+  .steps li { counter-increment: step; }
+  .steps .h3 { display: flex; gap: var(--s-3); margin-bottom: var(--s-2); }
+  .steps .h3::before { content: counter(step); color: var(--primary); }
+  .steps p { margin: 0; color: var(--ink-soft); padding-left: 1.35em; }
 
   /* Statement */
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); align-items: center; }
-  .pair .h2 { margin-bottom: var(--s-4); }
   .pair p { max-width: var(--measure); color: var(--ink-soft); }
-  .checks { list-style: none; padding: 0; margin: var(--s-5) 0 0; }
-  .checks li { display: flex; gap: var(--s-3); padding: var(--s-2) 0; }
-  .checks svg, .plan li svg { color: var(--primary); flex: none; margin-top: 4px; }
+  .pair .h2 { margin-bottom: var(--s-4); }
   .statement { padding: var(--s-6); }
   .statement .doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-4); padding-bottom: var(--s-4); margin-bottom: var(--s-4); border-bottom: 2px solid var(--ink); }
   .statement .doc-head img { height: 20px; width: auto; }
-  .statement .h3 { margin-bottom: var(--s-1); }
-  .statement .meta { color: var(--ink-soft); font-size: var(--t-small); margin: 0 0 var(--s-4); }
+  .statement .meta { color: var(--ink-soft); font-size: var(--t-small); margin: 0; }
+  .statement .who-line { margin: 0 0 var(--s-3); font-size: var(--t-small); color: var(--ink-soft); }
   .statement .fine { font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-4) 0 0; }
 
   /* Pricing */
-  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
-  .plan { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); display: flex; flex-direction: column; scroll-margin-top: var(--s-6); }
-  .plan.featured { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-  .plan-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); margin-bottom: var(--s-1); }
-  .plan .desc { color: var(--ink-soft); margin: 0 0 var(--s-5); }
-  .price { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-1); }
-  .price b { font-size: 2.25rem; font-weight: 650; letter-spacing: -0.03em; line-height: 1; }
-  .price span { color: var(--ink-soft); }
-  .price-note { font-size: var(--t-small); color: var(--ink-soft); margin: var(--s-2) 0 var(--s-5); }
-  .plan ul { list-style: none; padding: var(--s-5) 0 0; margin: 0 0 var(--s-6); border-top: 1px solid var(--rule); flex: 1; }
-  .plan li { display: flex; gap: var(--s-3); padding: 6px 0; }
-  .plan .actions .btn { flex: 1 1 auto; }
-  .tag.beta { color: var(--primary-hover); background: #E6F1F1; border-color: #BFDCDC; }
+  .plans { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--ink); }
+  .plan { padding: var(--s-6) var(--s-7) 0 0; display: flex; flex-direction: column; scroll-margin-top: 96px; }
+  .plan + .plan { padding: var(--s-6) 0 0 var(--s-7); border-left: 1px solid var(--line); }
+  .plan-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+  .plan-state { font-size: var(--t-small); font-weight: 600; color: var(--primary); }
+  .plan .desc { color: var(--ink-soft); margin: var(--s-1) 0 var(--s-5); }
+  .price { font-size: 2.25rem; font-weight: 650; letter-spacing: -0.03em; line-height: 1; margin: 0; }
+  .price span { font-size: 1rem; font-weight: 400; color: var(--ink-soft); letter-spacing: 0; }
+  .price-note { font-size: var(--t-small); color: var(--ink-soft); margin: var(--s-2) 0 var(--s-5); max-width: 30rem; }
+  .plan ul { margin: 0 0 var(--s-6); padding-left: 1.1rem; flex: 1; }
+  .plan li { padding: 3px 0; }
+  .plan li::marker { color: var(--ink-soft); }
+  .plan .cta-row .small { margin: 0; }
 
   /* FAQ */
   .faq-wrap { display: grid; grid-template-columns: 1fr 2fr; gap: var(--s-8); }
@@ -121,22 +132,13 @@
   .faq details:last-child { border-bottom: 1px solid var(--line); }
   .faq summary { list-style: none; cursor: pointer; padding: var(--s-5) 0; font-weight: 600; display: flex; justify-content: space-between; gap: var(--s-4); }
   .faq summary::-webkit-details-marker { display: none; }
-  .faq summary::after { content: ""; width: 8px; height: 8px; flex: none; margin: 5px 4px 0 0; border-right: 1.5px solid var(--ink-soft); border-bottom: 1.5px solid var(--ink-soft); transform: rotate(45deg); transition: transform 150ms; }
+  .faq summary::after { content: ""; width: 8px; height: 8px; flex: none; margin: 5px 4px 0 0; border-right: 1.5px solid var(--ink-soft); border-bottom: 1.5px solid var(--ink-soft); transform: rotate(45deg); transition: transform 200ms; }
   .faq details[open] summary::after { transform: rotate(-135deg); margin-top: 9px; }
   .faq details p { margin: 0 0 var(--s-5); color: var(--ink-soft); max-width: 40rem; }
 
-  /* Closing CTA */
-  .closing { display: flex; justify-content: space-between; align-items: center; gap: var(--s-6); flex-wrap: wrap; background: var(--ink); color: var(--on-dark-soft); border-radius: var(--r-xl); padding: var(--s-7); }
-  .closing .h2 { color: #fff; margin-bottom: var(--s-2); }
-  .closing p { margin: 0; }
-  .closing .btn { background: #fff; border-color: #fff; color: var(--ink); }
-  .closing .btn:hover { background: var(--rule); border-color: var(--rule); color: var(--ink); }
-  .closing .btn-ghost { background: transparent; border-color: #5F6C85; color: #fff; }
-  .closing .btn-ghost:hover { background: transparent; border-color: var(--on-dark); color: #fff; }
-
   /* Footer */
-  .foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--s-6); margin-bottom: var(--s-6); }
   .site-footer .foot-grid nav { display: block; margin: 0; }
+  .foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--s-6); margin-bottom: var(--s-6); }
   .foot-grid img { height: 24px; width: auto; margin-bottom: var(--s-3); }
   .foot-grid h2 { font-size: var(--t-small); font-weight: 600; color: var(--ink); margin: 0 0 var(--s-2); }
   .foot-grid ul { list-style: none; padding: 0; margin: 0; }
@@ -144,126 +146,127 @@
   .foot-grid li a:hover { text-decoration: underline; }
   .site-footer .legal { border-top: 1px solid var(--rule); padding-top: var(--s-5); }
 
+  @media (max-width: 960px) {
+    .ledger-bar { flex-wrap: wrap; }
+    .ledger-title { width: 100%; }
+    .months { flex: 1; }
+  }
   @media (max-width: 900px) {
-    main section { padding: var(--s-8) 0; }
-    .hero { grid-template-columns: 1fr; padding: var(--s-7) 0 var(--s-8); gap: var(--s-7); }
-    .pair, .plans, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
+    main > section { padding: var(--s-8) 0; }
+    .hero-head, .pair, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
+    .hero-head { margin-bottom: var(--s-7); }
     .steps { grid-template-columns: 1fr; gap: var(--s-5); }
+    .plans { grid-template-columns: 1fr; }
+    .plan, .plan + .plan { padding: var(--s-6) 0; border-left: none; }
+    .plan + .plan { border-top: 1px solid var(--line); }
   }
   @media (max-width: 640px) {
-    main section { padding: var(--s-7) 0; }
-    .panel-body, .statement, .plan, .chart { padding: var(--s-4); }
-    .payouts .terms-col { display: none; }
-    .strip { gap: 4px; height: 170px; }
-    .months { gap: 4px; }
-    .months span { font-size: 0.7rem; }
-    .col .amt { display: none; }
-    .closing { padding: var(--s-6) var(--s-5); }
-    .closing .actions, .closing .actions .btn { width: 100%; }
+    main > section { padding: var(--s-7) 0; }
+    main > section.hero { padding: var(--s-6) 0 var(--s-7); }
+    .ledger-bar { padding: var(--s-3); }
+    .months { grid-template-columns: repeat(8, 1fr); gap: 0; padding: 2px; }
+    .months button { padding: 0; font-size: 0.75rem; min-height: 30px; }
+    .ledger-stats { grid-template-columns: 1fr; }
+    .stat { padding: var(--s-4); }
+    .stat + .stat { border-left: none; border-top: 1px solid var(--rule); }
+    .stat-value { font-size: 1.4rem; }
+    .ledger-body { padding: var(--s-4); }
+    .rows .col-terms, .rows .col-sofar { display: none; }
+    .statement { padding: var(--s-4); }
     .foot-grid { grid-template-columns: 1fr 1fr; }
     .foot-grid > div:first-child { grid-column: 1 / -1; }
   }
 </style>
 </head>
 <body>
-<div class="container">
-  <header class="site-header">
-    <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
-    <nav class="site-nav" aria-label="Main">
-      <a class="nav-link" href="#how">How it works</a>
-      <a class="nav-link" href="#pricing">Pricing</a>
-      <a class="nav-link" href="calculator/">Calculator</a>
-      <a class="btn btn-sm btn-primary" data-link="reserve" href="#beta">Join the beta</a>
-    </nav>
-  </header>
+<div class="top" id="top">
+  <div class="container">
+    <header class="site-header">
+      <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+      <nav class="site-nav" aria-label="Main">
+        <a class="nav-link" href="#how">How it works</a>
+        <a class="nav-link" href="#pricing">Pricing</a>
+        <a class="nav-link" href="calculator/">Calculator</a>
+        <a class="btn btn-sm btn-primary" data-link="reserve" href="#beta">Join the beta</a>
+      </nav>
+    </header>
+  </div>
+</div>
 
+<div class="container">
   <main>
     <section class="hero" aria-labelledby="hero-title">
-      <div>
-        <p class="eyebrow">For indie game teams on a revenue share</p>
-        <h1 class="h-hero" id="hero-title">Revenue-share payouts, calculated and explained</h1>
-        <p class="lead">Dioba splits your game's revenue between composers, artists, co-developers and publishers, including advances, recoupment and caps, and gives every person a statement they can check.</p>
-        <div class="actions">
-          <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
-          <a class="btn" data-link="download" href="#pricing">Get the Google Sheet</a>
+      <div class="hero-head">
+        <h1 class="h-hero" id="hero-title">Revenue-share payouts for indie game teams</h1>
+        <div>
+          <p class="lead">Dioba works out what every composer, artist and co-developer is owed each month, with advances, recoupment and caps, and gives each of them a statement they can check.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
+            <a class="text-link" data-link="download" href="#pricing">Get the Google Sheet</a>
+          </div>
+          <p class="hero-note small">Free, with no account. Your numbers stay in your browser.</p>
         </div>
-        <ul class="facts">
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free, no account</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Numbers stay on your device</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Works with any store</li>
-        </ul>
       </div>
 
-      <figure class="panel" aria-label="Example: August revenue of 5,200 euros split between four people">
-        <div class="panel-top"><strong>Payouts, August 2026</strong><span class="tag">Example</span></div>
-        <div class="panel-body">
-          <div class="total"><span>Revenue received from Steam</span><b>€5,200.00</b></div>
-          <div class="bar" aria-hidden="true">
-            <i style="flex:10;background:var(--seg-1)"></i><i style="flex:15;background:var(--seg-2)"></i><i style="flex:25;background:var(--seg-3)"></i><i style="flex:50;background:var(--seg-4)"></i>
+      <figure class="ledger" id="ledger" aria-label="Example ledger: an indie team's revenue from January to August 2026, a €10,000 advance being paid back, and what each person is owed each month">
+        <div class="ledger-bar">
+          <p class="ledger-title" style="margin:0">Example team <span>2026</span></p>
+          <div class="months" id="monthTabs" role="group" aria-label="Choose a month"></div>
+          <button class="play" id="play" type="button" aria-label="Pause the example">
+            <svg id="playIcon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="2.6" height="9" rx=".6" fill="currentColor"/><rect x="7.4" y="1.5" width="2.6" height="9" rx=".6" fill="currentColor"/></svg>
+            <span id="playLabel">Pause</span>
+          </button>
+        </div>
+        <div class="ledger-stats">
+          <div class="stat">
+            <p class="stat-label">Revenue received from Steam</p>
+            <div class="stat-value" data-v="revenue">€0.00</div>
           </div>
-          <table class="payouts">
-            <thead><tr><th>Recipient</th><th class="terms-col">Terms</th><th class="num">Payable</th></tr></thead>
-            <tbody>
-              <tr><td><span class="who"><i class="dot" style="background:var(--seg-1)"></i>Ana</span><span class="role">Composer</span></td><td class="terms terms-col">10% from first euro</td><td class="num">€520.00</td></tr>
-              <tr><td><span class="who"><i class="dot" style="background:var(--seg-2)"></i>Marko</span><span class="role">Artist</span></td><td class="terms terms-col">15% after recoupment</td><td class="num">€780.00</td></tr>
-              <tr><td><span class="who"><i class="dot" style="background:var(--seg-3)"></i>Iva</span><span class="role">Co-developer</span></td><td class="terms terms-col">25% after recoupment</td><td class="num">€1,300.00</td></tr>
-              <tr><td><span class="who"><i class="dot" style="background:var(--seg-4)"></i>Studio</span><span class="role">Remainder</span></td><td class="terms terms-col">50%</td><td class="num">€2,600.00</td></tr>
-            </tbody>
+          <div class="stat">
+            <p class="stat-label">€10,000 publisher advance paid back</p>
+            <div class="stat-value"><span data-v="recouped">€0.00</span> <small>of €10,000.00</small></div>
+            <div class="meter" id="meter"><i></i></div>
+            <p class="meter-note" id="meterNote"></p>
+          </div>
+        </div>
+        <div class="ledger-body">
+          <div class="split" id="split" aria-hidden="true"></div>
+          <table class="rows">
+            <thead><tr><th>Recipient</th><th class="col-terms">Terms</th><th class="num">This month</th><th class="num col-sofar">Paid so far</th></tr></thead>
+            <tbody id="rows"></tbody>
           </table>
         </div>
-        <figcaption class="panel-foot">The €10,000 advance was fully recouped in April, so shares after recoupment are now paid.</figcaption>
       </figure>
     </section>
 
     <section id="how" aria-labelledby="how-title">
       <div class="section-head">
-        <p class="eyebrow">How it works</p>
-        <h2 class="h2" id="how-title">From revenue received to a statement in three steps</h2>
+        <h2 class="h2" id="how-title">How it works</h2>
+        <p class="lead">The same three steps every month, whether you use the calculator or the spreadsheet.</p>
       </div>
       <ol class="steps">
-        <li><h3 class="h3">Enter each person's terms</h3><p>Share percentage, whether it starts from the first euro or after recoupment, any cap, and flat fees.</p></li>
-        <li><h3 class="h3">Add the revenue you received</h3><p>The money that reached you each month from Steam, itch.io, Epic, consoles or a publisher.</p></li>
-        <li><h3 class="h3">Send every person their statement</h3><p>Dioba works out what each person is owed and produces a statement as PDF, plus a CSV for your payouts.</p></li>
+        <li><h3 class="h3">Enter each person's terms</h3><p>Their share, whether it starts from the first euro or after the advance is paid back, any cap, and flat fees.</p></li>
+        <li><h3 class="h3">Add the revenue you received</h3><p>What reached your bank each month from Steam, itch.io, Epic, console stores or a publisher.</p></li>
+        <li><h3 class="h3">Send everyone their statement</h3><p>Dioba works out each payout. Save the statements as PDF and the payouts as CSV.</p></li>
       </ol>
-    </section>
-
-    <section aria-labelledby="recoup-title">
-      <div class="section-head">
-        <p class="eyebrow">Recoupment, tracked month by month</p>
-        <h2 class="h2" id="recoup-title">See exactly when each share starts paying</h2>
-        <p class="lead">In this example, the first €10,000 repays the advance. Shares that start after recoupment begin in April, and Dioba records the switch so nobody has to ask.</p>
-      </div>
-      <div class="chart">
-        <div class="strip" id="strip" role="img" aria-label="Revenue from January to August. January to March fully pays back the advance; April pays the last 200 euros and 1,600 euros is split; May to August is fully split."></div>
-        <div class="months" id="months" aria-hidden="true"></div>
-        <div class="key">
-          <span><i style="background:var(--recoup)"></i>Repaying the €10,000 advance</span>
-          <span><i style="background:var(--primary)"></i>Split between the team</span>
-        </div>
-      </div>
     </section>
 
     <section aria-labelledby="statement-title">
       <div class="pair">
         <div>
-          <p class="eyebrow">Statements</p>
-          <h2 class="h2" id="statement-title">One clear statement for every person</h2>
-          <p>Each collaborator sees what came in, what their share is calculated on, what they're owed this month and what they've been paid so far. Every figure traces back to the revenue and the contract terms.</p>
-          <ul class="checks">
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Advances, recoupment and caps handled for you</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Running totals and remaining cap on every statement</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Save as PDF or export payouts as CSV</li>
-          </ul>
+          <h2 class="h2" id="statement-title">A statement for every person on the team</h2>
+          <p>Each collaborator sees what came in, what their share is calculated on, what they're owed this month and what they've been paid so far.</p>
+          <p>Every figure traces back to the revenue and their contract terms, so they can check it themselves.</p>
         </div>
         <div class="card statement" aria-label="Example statement">
           <div class="doc-head">
             <div>
               <h3 class="h3">Revenue-share statement</h3>
-              <p class="meta" style="margin:0">August 2026</p>
+              <p class="meta">August 2026</p>
             </div>
             <img src="assets/logo.svg" alt="" width="318" height="92">
           </div>
-          <p class="meta">Ana, composer · 10% from first euro</p>
+          <p class="who-line">Ana, composer, 10% from first euro, capped at €5,000</p>
           <div class="statement-row"><span>Revenue received this month</span><span>€5,200.00</span></div>
           <div class="statement-row"><span>Your share is calculated on</span><span>€5,200.00</span></div>
           <div class="statement-row pay"><span>Payable to you</span><span>€520.00</span></div>
@@ -276,42 +279,41 @@
 
     <section id="pricing" aria-labelledby="pricing-title">
       <div class="section-head">
-        <p class="eyebrow">Pricing</p>
-        <h2 class="h2" id="pricing-title">Free to start. Automate when you're ready.</h2>
-        <p class="lead">The calculator and the spreadsheet use the same math and produce the same statements.</p>
+        <h2 class="h2" id="pricing-title">Pricing</h2>
+        <p class="lead">The calculator and the spreadsheet are free. Automatic Steam import is in beta.</p>
       </div>
       <div class="plans" id="ways">
         <div class="plan">
-          <div class="plan-head"><h3 class="h3">Free tools</h3></div>
+          <div class="plan-name"><h3 class="h3">Free tools</h3></div>
           <p class="desc">Web calculator and Google Sheet</p>
-          <div class="price"><b>€0</b><span>forever</span></div>
-          <p class="price-note">No account or card needed.</p>
+          <p class="price">€0</p>
+          <p class="price-note">No account or card.</p>
           <ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Splits, recoupment and caps for your whole team</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>A statement per person, saved as PDF</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Payouts exported as CSV</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Sheet works in Google Sheets, Excel and LibreOffice</li>
+            <li>Splits, recoupment and caps for your whole team</li>
+            <li>A statement per person, saved as PDF</li>
+            <li>Payouts exported as CSV</li>
+            <li>The sheet works in Google Sheets, Excel and LibreOffice</li>
           </ul>
-          <div class="actions">
+          <div class="cta-row">
             <a class="btn btn-primary" href="calculator/">Open the calculator</a>
-            <a class="btn" data-link="download" href="#pricing">Get the Google Sheet</a>
+            <a class="text-link" data-link="download" href="#pricing">Get the Google Sheet</a>
           </div>
         </div>
-        <div class="plan featured" id="beta">
-          <div class="plan-head"><h3 class="h3">Dioba Sync</h3><span class="tag beta">Free during beta</span></div>
-          <p class="desc">Automatic Steam sales import, statements always up to date</p>
-          <div class="price"><b>€99</b><span>/ year, locked for life</span></div>
-          <p class="price-note">For the first 10 founding studios. €0 during the beta; €19 / month planned for everyone else after launch.</p>
+        <div class="plan" id="beta">
+          <div class="plan-name"><h3 class="h3">Dioba Sync</h3><span class="plan-state">Free during beta</span></div>
+          <p class="desc">Imports your Steam sales and keeps every statement up to date</p>
+          <p class="price">€99 <span>a year, locked for life</span></p>
+          <p class="price-note">For the first 10 founding studios. After launch, €19 a month is planned for everyone else.</p>
           <ul>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Connect your Steam financial key once</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Sales pulled in every day</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Every statement kept up to date</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Your key stays in your own spreadsheet</li>
+            <li>Connect your Steam financial key once</li>
+            <li>Sales imported every day</li>
+            <li>Statements update on their own</li>
+            <li>Your key stays in your own spreadsheet</li>
           </ul>
-          <div class="actions">
+          <div class="cta-row">
             <a class="btn btn-primary" data-link="reserve" href="#beta">Reserve a founding spot</a>
+            <p class="small">Takes a minute. Nothing is charged now.</p>
           </div>
-          <p class="small" style="margin:var(--s-3) 0 0">Takes one minute. Nothing is charged now.</p>
         </div>
       </div>
     </section>
@@ -319,9 +321,8 @@
     <section aria-labelledby="faq-title">
       <div class="faq-wrap">
         <div class="section-head">
-          <p class="eyebrow">FAQ</p>
-          <h2 class="h2" id="faq-title">Common questions</h2>
-          <p class="small" style="margin-top:var(--s-4)">Something else? Email <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+          <h2 class="h2" id="faq-title">Questions</h2>
+          <p class="small" style="margin-top:var(--s-4)">Anything else: <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a></p>
         </div>
         <div class="faq">
           <details>
@@ -351,26 +352,13 @@
         </div>
       </div>
     </section>
-
-    <section aria-labelledby="closing-title" style="border-top:none;padding-top:0">
-      <div class="closing on-dark">
-        <div>
-          <h2 class="h2" id="closing-title">Work out this month's payouts</h2>
-          <p>Free, in your browser, with no sign-up.</p>
-        </div>
-        <div class="actions">
-          <a class="btn" href="calculator/">Open the calculator</a>
-          <a class="btn btn-ghost" data-link="reserve" href="#beta">Join the beta</a>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="site-footer">
     <div class="foot-grid">
       <div>
         <img src="assets/logo.svg" alt="Dioba" width="318" height="92">
-        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i>: Croatian for dividing something into shares.</p>
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i> is Croatian for dividing something into shares.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -391,25 +379,157 @@
 <script src="calculator/engine.js"></script>
 <script>
 (function () {
-  // Recoupment chart, computed with the same engine as the calculator
+  // Header: show its bottom rule once the page scrolls
+  var top = document.getElementById('top');
+  function onScroll() { top.classList.toggle('scrolled', window.scrollY > 4); }
+  window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // Live ledger, computed with the same engine as the calculator
   if (!window.DiobaEngine) return;
-  var r = DiobaEngine.compute(DiobaEngine.exampleInput());
-  var max = Math.max.apply(null, r.months.map(function (m) { return m.revenue; }));
+  var input = DiobaEngine.exampleInput();
+  var r = DiobaEngine.compute(input);
+  var STEP = 1900;
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
-  var strip = document.getElementById('strip'), months = document.getElementById('months');
-  r.months.forEach(function (m, i) {
-    var col = document.createElement('div'); col.className = 'col';
-    var amt = document.createElement('div'); amt.className = 'amt'; amt.textContent = '€' + m.revenue.toLocaleString('en-US');
-    var stack = document.createElement('div'); stack.className = 'stack';
-    stack.style.height = (m.revenue / max * 86) + '%';
-    var paid = document.createElement('div'); paid.className = 'paid'; paid.style.flex = String(m.recouped);
-    var shared = document.createElement('div'); shared.className = 'shared'; shared.style.flex = String(m.available);
-    stack.appendChild(paid); stack.appendChild(shared);
-    col.appendChild(amt); col.appendChild(stack); strip.appendChild(col);
-    var lab = document.createElement('span'); lab.textContent = names[i];
-    if (m.recouped > 0 && m.available > 0) lab.className = 'mark';
-    months.appendChild(lab);
+  var full = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August'];
+  var colors = ['var(--seg-1)', 'var(--seg-2)', 'var(--seg-3)'];
+  var ledger = document.getElementById('ledger');
+  ledger.style.setProperty('--step', STEP + 'ms');
+
+  // People with a revenue share (the flat-fee-only person is left out of this view)
+  var people = [];
+  r.team.forEach(function (p, i) { if (p.share > 0) people.push({ p: p, i: i, color: colors[people.length] }); });
+  var recoupMonth = -1;
+  r.months.forEach(function (m, i) { if (recoupMonth < 0 && m.leftToRecoup === 0) recoupMonth = i; });
+
+  function money(n) { return '€' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function terms(p) {
+    var t = Math.round(p.share * 100) + '% ' + (p.starts === 'after' ? 'after recoupment' : 'from first euro');
+    if (p.cap) t += ', cap ' + money(p.cap).replace('.00', '');
+    return t;
+  }
+
+  // Animated number: tweens from the value it shows now
+  function setNum(el, value, instant) {
+    var from = parseFloat(el.getAttribute('data-n') || '0');
+    el.setAttribute('data-n', value);
+    if (instant || reduce || from === value) { el.textContent = money(value); return; }
+    var start = null, dur = 650;
+    function frame(t) {
+      if (start === null) start = t;
+      var k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = money(from + (value - from) * e);
+      if (k < 1 && el.getAttribute('data-n') == String(value)) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // Build month tabs, split bar and rows
+  var tabs = document.getElementById('monthTabs');
+  names.forEach(function (n, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = n; b.setAttribute('aria-pressed', 'false');
+    b.setAttribute('aria-label', full[i] + ' 2026');
+    b.addEventListener('click', function () { stop(); show(i); });
+    tabs.appendChild(b);
   });
+  var split = document.getElementById('split');
+  var segs = people.map(function (x) { var s = document.createElement('i'); s.style.background = x.color; split.appendChild(s); return s; });
+  var studioSeg = document.createElement('i'); studioSeg.style.background = 'var(--seg-4)'; split.appendChild(studioSeg);
+
+  var tbody = document.getElementById('rows');
+  function row(name, role, color, termText) {
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td><span class="who"><i class="dot"></i></span><span class="role"></span></td>' +
+      '<td class="terms col-terms"></td><td class="num"><span class="amt"></span></td><td class="num sofar col-sofar"></td>';
+    tr.querySelector('.who').appendChild(document.createTextNode(name));
+    tr.querySelector('.dot').style.background = color;
+    tr.querySelector('.role').textContent = role;
+    tr.querySelector('.terms').textContent = termText;
+    tbody.appendChild(tr);
+    return { tr: tr, amt: tr.querySelector('.amt'), sofar: tr.querySelector('.sofar') };
+  }
+  var rows = people.map(function (x) { return row(x.p.name, x.p.role, x.color, terms(x.p)); });
+  var studio = row('Studio', 'Keeps the rest', 'var(--seg-4)', 'Remainder');
+  var studioSoFar = r.months.map(function (m, i) { return r.months.slice(0, i + 1).reduce(function (s, x) { return s + x.studio; }, 0); });
+
+  var revEl = ledger.querySelector('[data-v="revenue"]');
+  var recEl = ledger.querySelector('[data-v="recouped"]');
+  var meter = document.getElementById('meter'), meterNote = document.getElementById('meterNote');
+  var current = -1;
+
+  function show(i, instant) {
+    var m = r.months[i];
+    current = i;
+    Array.prototype.forEach.call(tabs.children, function (b, k) { b.setAttribute('aria-pressed', k === i ? 'true' : 'false'); });
+    setNum(revEl, m.revenue, instant);
+    var paidBack = Math.min(r.advance, m.cumulative);
+    setNum(recEl, paidBack, instant);
+    meter.firstElementChild.style.width = (paidBack / r.advance * 100) + '%';
+    meter.classList.toggle('done', m.leftToRecoup === 0);
+    meterNote.textContent = m.leftToRecoup === 0
+      ? 'Paid back in ' + full[recoupMonth] + '. Shares after recoupment are now paid.'
+      : money(m.leftToRecoup) + ' still to go before shares after recoupment start.';
+
+    people.forEach(function (x, k) {
+      var pay = m.payouts[x.i], R = rows[k];
+      var waiting = x.p.starts === 'after' && m.available === 0;
+      var wasWaiting = R.tr.classList.contains('waiting');
+      R.tr.classList.toggle('waiting', waiting);
+      if (waiting) { R.amt.removeAttribute('data-n'); R.amt.innerHTML = '<span class="wait">Waiting</span>'; }
+      else { if (wasWaiting) R.amt.setAttribute('data-n', '0'); setNum(R.amt, pay.amount, instant); }
+      setNum(R.sofar, pay.sharePaidSoFar, instant);
+      if (wasWaiting && !waiting && !instant && !reduce) { R.tr.classList.remove('lit'); void R.tr.offsetWidth; R.tr.classList.add('lit'); }
+      segs[k].style.flexGrow = pay.amount;
+    });
+    setNum(studio.amt, m.studio, instant);
+    setNum(studio.sofar, studioSoFar[i], instant);
+    studioSeg.style.flexGrow = m.studio;
+  }
+
+  // Autoplay through the months once, with pause and replay
+  var timer = null, playing = false;
+  var playBtn = document.getElementById('play'), playLabel = document.getElementById('playLabel'), playIcon = document.getElementById('playIcon');
+  var ICON_PAUSE = playIcon.innerHTML, ICON_PLAY = '<path d="M3 1.8v8.4a.6.6 0 0 0 .9.5l6.9-4.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5z" fill="currentColor"/>';
+  function setButton() {
+    var atEnd = current === r.months.length - 1;
+    var label = playing ? 'Pause' : (atEnd ? 'Replay' : 'Play');
+    playLabel.textContent = label; playBtn.setAttribute('aria-label', label + ' the example');
+    playIcon.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+    ledger.classList.toggle('playing', playing);
+  }
+  function tick() {
+    if (current >= r.months.length - 1) { stop(); return; }
+    show(current + 1);
+    restartBar();
+    timer = setTimeout(tick, STEP);
+  }
+  function restartBar() {
+    // restart the progress line under the active month
+    ledger.classList.remove('playing'); void ledger.offsetWidth;
+    if (playing && current < r.months.length - 1) ledger.classList.add('playing');
+  }
+  function play() {
+    if (current >= r.months.length - 1) show(0);
+    playing = true; setButton(); restartBar();
+    timer = setTimeout(tick, STEP);
+  }
+  function stop() { playing = false; clearTimeout(timer); setButton(); }
+  playBtn.addEventListener('click', function () { playing ? stop() : play(); });
+
+  if (reduce) { show(r.months.length - 1, true); stop(); }
+  else {
+    show(0, true);
+    // Start once the ledger is on screen; pause when it scrolls away
+    var started = false;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        var vis = entries[0].isIntersecting;
+        if (vis && !started) { started = true; setTimeout(play, 500); }
+        else if (!vis && playing) stop();
+      }, { threshold: 0.35 }).observe(ledger);
+    } else { play(); }
+  }
 })();
 </script>
 </body>
