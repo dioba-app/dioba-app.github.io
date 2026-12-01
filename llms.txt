@@ -5,6 +5,6 @@
 - [Rev-share calculator](https://dioba.app/calculator/): free, runs in the browser, no account. Data stays on the user's device.
 - [How it works, with a worked example](https://dioba.app/): "from first euro" vs "after recoupment" shares, caps, and statements.
 - Google Sheet version: same rules as a spreadsheet for Google Sheets, Excel and LibreOffice.
-- Automated Steam sync: in free beta.
+- [Dioba Sync](https://dioba.app/sync.html): a Google Sheet that imports Steam sales daily and drafts each person's statement. In free beta. The Steam key stays in the user's own sheet.
 
 Made by a solo developer in Croatia. Contact: hello@dioba.app. Not legal, tax or financial advice.

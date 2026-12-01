@@ -90,7 +90,7 @@ the same store again replaces its months.
 | Permission | Why |
 |---|---|
 | See and edit this spreadsheet only | Read Team and Settings, write Revenue, Payouts, Statements |
-| Connect to an external service | Call `partner.steam-api.com` (the manifest allows no other host) |
+| Connect to an external service | Call `partner.steam-api.com` (the manifest's `urlFetchWhitelist` lists only this host) |
 | Run when you're not present | The daily sync |
 | Send email as you | Statement emails, only after approval |
 | Show dialogs | Menus, the CSV import and statement previews |
