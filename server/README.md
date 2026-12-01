@@ -45,7 +45,15 @@ Until the API answers on `/api/health`, the site's buttons keep going to the Goo
 
 ## Update
 
-After pulling a new version: `sudo sh server/install.sh` again. It replaces the program and restarts it; the database stays.
+After a new version is pushed, on the server (as root):
+
+```
+dioba-update-site
+sh /var/www/dioba/server/install.sh
+cp /var/www/dioba/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx
+```
+
+The install step replaces the program and restarts it; the database stays. The nginx step is only needed when `dioba-api.nginx.conf` changed.
 
 ## Admin page
 
@@ -54,6 +62,7 @@ After pulling a new version: `sudo sh server/install.sh` again. It replaces the 
 - **Gate**: the plan's first check, "yes" to €99 a year: 10 answers from at least 7 different studios.
 - **Founding spot reservations** and **Google Sheet requests**, newest first, with **Delete** (for GDPR erasure requests).
 - **Download sign-ups (CSV)**.
+- **Import from Google Forms**: upload a responses CSV (Google Forms > Responses > Download responses). Columns are found from the question titles, original dates are kept, and people already in the database are never overwritten, so importing twice is safe. Answers that don't match a known column go into the note.
 - **Dioba Sync licences**: create a key (`DIOBA-XXXX-XXXX-XXXX-XXXX`), revoke or restore it, and see how many sheets use it and when it last checked in.
 
 Ten wrong passwords from one address lock it out for 15 minutes. Admin forms carry a token, so other sites can't submit them.

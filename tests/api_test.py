@@ -220,6 +220,48 @@ class ApiTest(unittest.TestCase):
         body = self.req('GET', '/admin', auth=auth)[1]
         self.assertIn(key, body)
 
+    # ------------------------------------------------------------ Google Forms import
+
+    FORMS_CSV = ('Timestamp,Email address,Your name,Studio or team name,Game (name or Steam link),'
+                 'Is your game earning on Steam?,How many people are on your revenue share?,'
+                 '"Would you pay €99 a year, locked for life?",What engine do you use?\n'
+                 '11/24/2026 21:41:03,Old.Yes@Example.com,Mia,Lantern Works,Moth Tale,Yes,4 people,"Yes, sign me up",Godot\n'
+                 '11/25/2026 9:02:11,old.maybe@example.com,,Fen Studio,,Not yet,3,Maybe,\n'
+                 '11/26/2026 10:00:00,not an email,,X,,,,Yes,\n'
+                 '11/27/2026 12:00:00,keep.me@example.com,Changed,Changed Studio,,Yes,2,No,\n')
+
+    def test_30_google_forms_csv_is_read_from_question_titles(self):
+        rows, skipped = dioba_api.google_forms_rows(self.FORMS_CSV, 'reserve')
+        self.assertEqual(skipped, 1)
+        s, t = rows[0]
+        self.assertEqual((s['email'], s['name'], s['studio'], s['game']), ('old.yes@example.com', 'Mia', 'Lantern Works', 'Moth Tale'))
+        self.assertEqual((s['on_steam'], s['team_size'], s['pay99']), ('yes', '4', 'yes'))
+        self.assertEqual(t, '2026-11-24T00:00:00Z')
+        self.assertIn('What engine do you use?: Godot', s['note'])
+        self.assertEqual((rows[1][0]['on_steam'], rows[1][0]['pay99']), ('soon', 'maybe'))
+        self.assertEqual(dioba_api._form_date('24.11.2026 21:41'), '2026-11-24T00:00:00Z')
+        self.assertEqual(dioba_api._form_date('2026/11/24 9:41:03 PM'), '2026-11-24T00:00:00Z')
+        sheet, _ = dioba_api.google_forms_rows('Timestamp,Email address\n11/20/2026 8:00:00,a@b.co\n', 'sheet')
+        self.assertEqual((sheet[0][0]['kind'], sheet[0][0]['updates']), ('sheet', 1))
+
+    def test_31_import_through_admin_keeps_existing_people(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        auth, tok = 'admin:correct horse battery', self.app.form_token()
+        self.reserve('keep.me@example.com', studio='Kept Studio', pay='yes')
+        s, _, h = self.req('POST', '/admin/import', data={'token': tok, 'kind': 'reserve', 'csv': self.FORMS_CSV}, auth=auth)
+        self.assertEqual(s, 303)
+        self.assertEqual(h['Location'], '/admin?done=imported&n=2&dup=1&skip=1')
+        rows = {r['email']: r for r in self.app.store.signups('reserve')}
+        self.assertEqual(rows['keep.me@example.com']['studio'], 'Kept Studio')
+        self.assertEqual(rows['old.yes@example.com']['created_at'], '2026-11-24T00:00:00Z')
+        s, _, h = self.req('POST', '/admin/import', data={'token': tok, 'kind': 'reserve', 'csv': self.FORMS_CSV}, auth=auth)
+        self.assertEqual(h['Location'], '/admin?done=imported&n=0&dup=3&skip=1')
+        body = self.req('GET', '/admin?done=imported&n=2&dup=1&skip=1', auth=auth)[1]
+        self.assertIn('Imported 2 new answer(s)', body)
+        self.assertIn('Import from Google Forms', body)
+        self.assertEqual(self.req('POST', '/admin/import', data={'kind': 'reserve', 'csv': self.FORMS_CSV}, auth=auth)[0], 403)
+        self.assertEqual(self.req('POST', '/admin/import', data={'token': tok, 'kind': 'reserve', 'csv': self.FORMS_CSV})[0], 401)
+
     def test_21_passwords_hash_and_verify(self):
         h = dioba_api.hash_password('secret-password-1')
         self.assertTrue(dioba_api.verify_password('secret-password-1', h))

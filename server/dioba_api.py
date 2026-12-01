@@ -44,6 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_DB = os.environ.get('DIOBA_DB', '/var/lib/dioba-api/dioba.db')
 MAX_BODY = 16 * 1024
+MAX_IMPORT = 5 * 1024 * 1024    # a Google Forms CSV upload on the admin page
 EMAIL_RE = re.compile(r'^[^@\s<>"]{1,64}@[^@\s<>"]{1,255}\.[A-Za-z]{2,}$')
 KINDS = {'reserve': 'Founding spot', 'sheet': 'Google Sheet'}
 PAY99 = ('yes', 'maybe', 'no')
@@ -156,6 +157,15 @@ class Store:
                       (s['kind'], s['email'], s['name'], s['studio'], s['game'], s['on_steam'], s['team_size'], s['pay99'],
                        s['note'], s['updates'], t, t))
             return 'new'
+
+    def import_signup(self, s, created_at):
+        """Adds an older answer (from Google Forms). Never overwrites someone already in the database. True if added."""
+        with self.lock, self.db() as c:
+            cur = c.execute("""INSERT OR IGNORE INTO signups (kind, email, name, studio, game, on_steam, team_size, pay99, note, updates, created_at, updated_at)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (s['kind'], s['email'], s['name'], s['studio'], s['game'], s['on_steam'], s['team_size'], s['pay99'],
+                             s['note'], s['updates'], created_at, created_at))
+            return cur.rowcount == 1
 
     def signups(self, kind=None):
         with self.db() as c:
@@ -299,6 +309,96 @@ def csv_cell(v):
     return "'" + v if v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
 
 
+# ---------------------------------------------------------------- Google Forms import
+
+def _answer(v, table):
+    v = (v or '').strip().lower()
+    for word, out in table:
+        if v.startswith(word):
+            return out
+    return ''
+
+
+def _form_date(v):
+    """Google Forms timestamps differ by locale: 2026/11/24 21:41:03, 11/24/2026 21:41:03, 24.11.2026 21:41:03"""
+    v = (v or '').strip()
+    m = re.match(r'^(\d{4})[/-](\d{1,2})[/-](\d{1,2})', v)
+    if m:
+        y, mo, d = m.groups()
+    else:
+        m = re.match(r'^(\d{1,2})([./-])(\d{1,2})[./-](\d{4})', v)
+        if not m:
+            return now()
+        a, sep, b, y = m.groups()
+        d, mo = (a, b) if sep == '.' else (b, a)    # dots: day first; slashes: month first (Google's US style)
+    try:
+        return dt.date(int(y), int(mo), int(d)).isoformat() + 'T00:00:00Z'
+    except ValueError:
+        return now()
+
+
+YES_NO_MAYBE = (('yes', 'yes'), ('da', 'yes'), ('maybe', 'maybe'), ('možda', 'maybe'), ('mozda', 'maybe'), ('no', 'no'), ('ne', 'no'))
+STEAM_ANSWERS = (('yes', 'yes'), ('da', 'yes'), ('soon', 'soon'), ('not yet', 'soon'), ('launch', 'soon'), ('uskoro', 'soon'), ('no', 'no'), ('ne', 'no'))
+
+
+def google_forms_rows(text, kind):
+    """Reads a Google Forms responses CSV. Columns are found from the question titles.
+    Returns (rows, skipped) where rows are (signup, created_at)."""
+    rows = list(csv.reader(io.StringIO(text.lstrip('﻿'))))
+    if not rows:
+        return [], 0
+    head = [h.strip().lower() for h in rows[0]]
+
+    taken = set()
+
+    def has(h, w):
+        # short words must be whole words ("ime" must not match "timestamp"); longer ones may start a word
+        return re.search(r'\b' + re.escape(w) + (r'\b' if len(w) <= 4 else ''), h) is not None
+
+    def col(words, avoid=()):
+        for i, h in enumerate(head):
+            if i not in taken and any(has(h, w) for w in words) and not any(has(h, a) for a in avoid):
+                taken.add(i)
+                return i
+        return None
+
+    c = {}
+    c['time'] = col(('timestamp', 'vremenska oznaka'))
+    c['email'] = col(('email', 'e-mail', 'e-pošta', 'adresa e-pošte'))
+    c['studio'] = col(('studio', 'team name', 'company', 'tvrtka'))
+    c['name'] = col(('your name', 'name', 'ime'), avoid=('studio', 'team', 'game', 'company', 'email'))
+    c['game'] = col(('game', 'igra', 'igre'))
+    c['pay99'] = col(('99', 'pay', 'price', 'platili'))
+    c['on_steam'] = col(('steam',))
+    c['team_size'] = col(('how many', 'people', 'collaborators', 'koliko'))
+    c['updates'] = col(('update', 'updates', 'newsletter', 'novosti'))
+    used = taken
+    out, skipped = [], 0
+    for r in rows[1:]:
+        def get(k):
+            return r[c[k]] if c[k] is not None and c[k] < len(r) else ''
+        email = clean(get('email'), 254).lower()
+        if not EMAIL_RE.match(email):
+            skipped += 1
+            continue
+        extra = ['%s: %s' % (rows[0][i].strip(), r[i].strip()) for i in range(len(r))
+                 if i not in used and i < len(rows[0]) and r[i].strip()]
+        size = re.search(r'\d+', get('team_size'))
+        if c['updates'] is None:
+            updates = 1     # the old forms said updates came with the email
+        else:
+            updates = 1 if _answer(get('updates'), YES_NO_MAYBE) == 'yes' or get('updates').strip().lower() in ('on', 'true', 'checked') else 0
+        s = {
+            'kind': kind, 'email': email, 'name': clean(get('name'), 120), 'studio': clean(get('studio'), 120),
+            'game': clean(get('game'), 200), 'on_steam': _answer(get('on_steam'), STEAM_ANSWERS),
+            'team_size': size.group(0)[:4] if size else '', 'pay99': _answer(get('pay99'), YES_NO_MAYBE),
+            'note': clean(('Imported from Google Forms. ' + '; '.join(extra)).strip(), 1000),
+            'updates': updates,
+        }
+        out.append((s, _form_date(get('time'))))
+    return out, skipped
+
+
 # ---------------------------------------------------------------- admin page
 
 def esc(v):
@@ -365,6 +465,21 @@ def admin_page(store, token, notice=''):
 %(gate1)s%(gate2)s
 <tr><td>Reservations in total</td><td class="n">%(total)s</td><td>%(maybe)s said maybe, %(steam)s earn on Steam now</td><td></td></tr>
 <tr><td>Google Sheet requests</td><td class="n">%(sheet)s</td><td></td><td></td></tr></table></div>
+<h2>Import from Google Forms</h2>
+<p class="sub">In Google Forms, open <b>Responses</b>, choose <b>Download responses (.csv)</b>, then upload the file here. Columns are found from the question titles. People already in the database are left as they are, so importing twice is safe.</p>
+<form class="new" method="post" action="/admin/import" id="importForm"><input type="hidden" name="token" value="%(token)s"><textarea name="csv" id="importCsv" hidden></textarea>
+<label>Which form<select name="kind"><option value="reserve">Reserve a founding spot</option><option value="sheet">Get the Google Sheet</option></select></label>
+<label>Responses file (CSV)<input id="importFile" type="file" accept=".csv,text/csv" required></label><button class="btn btn-primary btn-sm" type="submit">Import</button></form>
+<script>
+document.getElementById('importForm').addEventListener('submit', function (e) {
+  var f = document.getElementById('importFile').files[0], form = this;
+  if (!f || form.dataset.ready) return;
+  e.preventDefault();
+  var r = new FileReader();
+  r.onload = function () { document.getElementById('importCsv').value = r.result; form.dataset.ready = '1'; form.submit(); };
+  r.readAsText(f);
+});
+</script>
 <h2>Founding spot reservations</h2>
 <div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Game</th><th>People</th><th>€99/year</th><th>On Steam</th><th>Note</th><th></th></tr>%(res)s</table></div>
 <h2>Google Sheet requests</h2>
@@ -437,9 +552,9 @@ def make_handler(app):
         def wants_json(self):
             return 'application/json' in (self.headers.get('Accept') or '') or 'application/json' in (self.headers.get('Content-Type') or '')
 
-        def body_fields(self):
+        def body_fields(self, limit=MAX_BODY):
             n = int(self.headers.get('Content-Length') or 0)
-            if n > MAX_BODY:
+            if n > limit:
                 raise ValueError('too large')
             raw = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
             if 'application/json' in (self.headers.get('Content-Type') or ''):
@@ -500,7 +615,9 @@ def make_handler(app):
                 if not self.admin_ok():
                     return
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                notice = {'deleted': 'The answers were deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
+                notice = {'imported': 'Imported %s new answer(s). %s were already in the database, %s row(s) had no usable email.' % (
+                              q.get('n', ['0'])[0], q.get('dup', ['0'])[0], q.get('skip', ['0'])[0]),
+                          'deleted': 'The answers were deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
                           'revoked': 'The licence is revoked.', 'restored': 'The licence is active again.'}.get(q.get('done', [''])[0], '')
                 return self.send(HTTPStatus.OK, admin_page(app.store, app.form_token(), notice), 'text/html; charset=utf-8', self.admin_headers())
             if path == '/admin/export.csv':
@@ -554,9 +671,16 @@ def make_handler(app):
         def admin_post(self, path):
             if not self.admin_ok():
                 return
-            f = self.body_fields()
+            f = self.body_fields(MAX_IMPORT if path == '/admin/import' else MAX_BODY)
             if not self.same_origin() or not hmac.compare_digest(f.get('token', ''), app.form_token()):
                 return self.send(HTTPStatus.FORBIDDEN, 'The form expired. Reload the admin page and try again.')
+            if path == '/admin/import':
+                kind = f.get('kind', '')
+                if kind not in KINDS:
+                    return self.error_page(400, 'Choose which form the file came from.', '/admin')
+                rows, skipped = google_forms_rows(f.get('csv', ''), kind)
+                added = sum(1 for s, t in rows if app.store.import_signup(s, t))
+                return self.redirect('/admin?done=imported&n=%d&dup=%d&skip=%d' % (added, len(rows) - added, skipped))
             if path == '/admin/signups/delete':
                 app.store.delete_signup(int(f.get('id') or 0))
                 return self.redirect('/admin?done=deleted')
