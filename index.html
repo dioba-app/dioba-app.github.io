@@ -20,125 +20,148 @@
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Dioba logo with the line: Everyone gets their cut. Nobody does the math.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="assets/fonts/bricolage-grotesque-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/tokens.css">
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "Organization", "name": "Dioba", "url": "https://dioba.app/", "logo": "https://dioba.app/assets/apple-touch-icon.png", "email": "hello@dioba.app"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it."}}, {"@type": "Question", "name": "Where are my numbers stored?", "acceptedAnswer": {"@type": "Answer", "text": "In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account."}}, {"@type": "Question", "name": "Does it work for itch.io, Epic or console sales?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam."}}, {"@type": "Question", "name": "What do \"from first euro\" and \"after recoupment\" mean?", "acceptedAnswer": {"@type": "Answer", "text": "\"From first euro\" shares are paid on every euro you receive. \"After recoupment\" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies."}}, {"@type": "Question", "name": "Is this legal or tax advice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant."}}, {"@type": "Question", "name": "Who makes Dioba?", "acceptedAnswer": {"@type": "Answer", "text": "A solo developer in Croatia who thinks splitting revenue should be the easy part of making a game together. Write any time: hello@dioba.app."}}]}]</script>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "Organization", "name": "Dioba", "url": "https://dioba.app/", "logo": "https://dioba.app/assets/apple-touch-icon.png", "email": "hello@dioba.app"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it."}}, {"@type": "Question", "name": "Where are my numbers stored?", "acceptedAnswer": {"@type": "Answer", "text": "In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account."}}, {"@type": "Question", "name": "Does it work for itch.io, Epic or console sales?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam."}}, {"@type": "Question", "name": "What do \"from first euro\" and \"after recoupment\" mean?", "acceptedAnswer": {"@type": "Answer", "text": "\"From first euro\" shares are paid on every euro you receive. \"After recoupment\" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies."}}, {"@type": "Question", "name": "Is this legal or tax advice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant."}}, {"@type": "Question", "name": "Who makes Dioba?", "acceptedAnswer": {"@type": "Answer", "text": "An independent developer in Croatia. The name is the Croatian word for dividing something into shares. Write any time: hello@dioba.app."}}]}]</script>
 <script src="assets/site.js"></script>
 <style>
-  section { padding: var(--s-8) 0; }
-  section + section { border-top: 1px solid var(--line); }
-  #beta, #beta + section { border-top: none; }
+  main section { padding: var(--s-9) 0; border-top: 1px solid var(--line); }
+  main section.hero { border-top: none; }
   figure { margin: 0; }
+  .eyebrow { font-size: var(--t-small); font-weight: 600; color: var(--primary); margin: 0 0 var(--s-3); }
+  .section-head { max-width: 40rem; margin-bottom: var(--s-7); }
+  .section-head .h2 { margin-bottom: var(--s-4); }
 
   /* Hero */
-  .hero { padding: var(--s-7) 0 var(--s-8); border-top: none; }
-  .hero .h-hero { max-width: 13ch; margin-bottom: var(--s-5); }
+  .hero { padding: var(--s-8) 0 var(--s-9); display: grid; grid-template-columns: 1fr 1.05fr; gap: var(--s-8); align-items: center; }
+  .hero .h-hero { margin-bottom: var(--s-5); max-width: 15ch; }
   .hero .lead { margin-bottom: var(--s-6); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
-  .reassure { margin: var(--s-4) 0 0; }
+  .facts { list-style: none; padding: 0; margin: var(--s-6) 0 0; display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); font-size: var(--t-small); color: var(--ink-soft); }
+  .facts li { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .facts svg { color: var(--primary); flex: none; }
 
-  /* Split bar */
-  .split { margin-top: var(--s-8); }
-  .split-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-4); margin-bottom: var(--s-3); }
-  .split-head strong { font: 700 1.1rem/1.2 var(--display); }
-  .bar { display: flex; height: 96px; }
-  .seg { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--s-3);
-         color: #fff; transition: margin-left 900ms cubic-bezier(.2,.8,.2,1), border-radius 900ms; }
-  .seg:first-child { border-radius: var(--r-xl) 0 0 var(--r-xl); }
-  .seg:last-child { border-radius: 0 var(--r-xl) var(--r-xl) 0; }
-  .bar.open .seg { border-radius: var(--r-lg); }
-  .bar.open .seg + .seg { margin-left: var(--s-2); }
-  .seg b { font: 700 1.15rem/1.1 var(--display); white-space: nowrap; }
-  .seg span { font-size: 0.88rem; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .seg.s1 { flex: 10; background: var(--seg-1); }
-  .seg.s2 { flex: 15; background: var(--seg-2); }
-  .seg.s3 { flex: 25; background: var(--seg-3); color: var(--ink); }
-  .seg.s4 { flex: 50; background: var(--seg-4); }
-  .legend { display: none; list-style: none; margin: var(--s-4) 0 0; padding: 0; }
-  .legend li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--rule); }
-  .legend i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-  .legend b { margin-left: auto; }
-  .caption { margin-top: var(--s-4); max-width: 38rem; }
+  /* Payout panel (hero product view) */
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: 0 1px 2px rgba(26,39,64,.04), 0 12px 32px -12px rgba(26,39,64,.12); overflow: hidden; }
+  .panel-top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--rule); }
+  .panel-top strong { font-weight: 600; }
+  .tag { font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+  .panel-body { padding: var(--s-5); }
+  .total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-3); }
+  .total span { color: var(--ink-soft); font-size: var(--t-small); }
+  .total b { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.02em; }
+  .bar { display: flex; gap: 3px; height: 10px; margin-bottom: var(--s-5); }
+  .bar i { border-radius: 2px; }
+  .payouts { width: 100%; border-collapse: collapse; font-size: 0.925rem; }
+  .payouts th { text-align: left; font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); padding: 0 0 var(--s-2); border-bottom: 1px solid var(--rule); }
+  .payouts td { padding: var(--s-3) 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .payouts tr:last-child td { border-bottom: none; }
+  .payouts .num { text-align: right; }
+  .payouts td.num { font-weight: 600; }
+  .who { display: flex; align-items: center; gap: var(--s-2); font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .role { display: block; font-size: var(--t-micro); color: var(--ink-soft); font-weight: 400; padding-left: 16px; }
+  .terms { color: var(--ink-soft); font-size: var(--t-small); }
+  .panel-foot { padding: var(--s-3) var(--s-5); background: var(--paper); border-top: 1px solid var(--rule); font-size: var(--t-micro); color: var(--ink-soft); }
 
-  /* Two-column text + object */
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); align-items: start; }
-  .pair .h2 { margin-bottom: var(--s-4); }
-  .pair p { max-width: var(--measure); }
+  /* Steps */
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-6); counter-reset: step; }
+  .steps li { border-top: 2px solid var(--ink); padding-top: var(--s-5); counter-increment: step; }
+  .steps li::before { content: counter(step, decimal-leading-zero); display: block; font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); margin-bottom: var(--s-3); }
+  .steps .h3 { margin-bottom: var(--s-2); }
+  .steps p { margin: 0; color: var(--ink-soft); }
 
-  /* Recoupment strip */
-  .recoup-head { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); margin-bottom: var(--s-7); }
-  .recoup-head .h2 { margin-bottom: 0; }
-  .strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-3); align-items: end; height: 240px; }
+  /* Recoupment chart */
+  .chart { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); }
+  .strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-4); align-items: end; height: 220px; border-bottom: 1px solid var(--line); }
   .col { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
   .col .amt { font-size: var(--t-micro); color: var(--ink-soft); text-align: center; margin-bottom: var(--s-1); }
-  .col .stack { display: flex; flex-direction: column-reverse; border-radius: var(--r-sm); overflow: hidden; }
+  .col .stack { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
   .col .paid { background: var(--recoup); }
   .col .shared { background: var(--primary); }
-  .months { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-3); margin-top: var(--s-2); }
+  .months { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--s-4); margin-top: var(--s-2); }
   .months span { text-align: center; font-size: var(--t-small); color: var(--ink-soft); }
-  .months span.mark { color: var(--ink); font-weight: 700; }
+  .months span.mark { color: var(--ink); font-weight: 600; }
   .key { display: flex; flex-wrap: wrap; gap: var(--s-5); margin-top: var(--s-5); font-size: var(--t-small); color: var(--ink-soft); }
   .key span { display: inline-flex; align-items: center; gap: var(--s-2); }
-  .key i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 
-  /* Statement card */
+  /* Statement */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); align-items: center; }
+  .pair .h2 { margin-bottom: var(--s-4); }
+  .pair p { max-width: var(--measure); color: var(--ink-soft); }
+  .checks { list-style: none; padding: 0; margin: var(--s-5) 0 0; }
+  .checks li { display: flex; gap: var(--s-3); padding: var(--s-2) 0; }
+  .checks svg, .plan li svg { color: var(--primary); flex: none; margin-top: 4px; }
+  .statement { padding: var(--s-6); }
+  .statement .doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-4); padding-bottom: var(--s-4); margin-bottom: var(--s-4); border-bottom: 2px solid var(--ink); }
+  .statement .doc-head img { height: 20px; width: auto; }
   .statement .h3 { margin-bottom: var(--s-1); }
-  .statement .who { color: var(--ink-soft); margin: 0 0 var(--s-4); }
+  .statement .meta { color: var(--ink-soft); font-size: var(--t-small); margin: 0 0 var(--s-4); }
   .statement .fine { font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-4) 0 0; }
 
-  /* Two ways */
-  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); margin-top: var(--s-7); }
-  .way { border-top: 3px solid var(--ink); padding-top: var(--s-5); }
-  .way .h3 { margin-bottom: var(--s-2); }
-  .way ul { margin: var(--s-4) 0 var(--s-5); padding-left: 1.1rem; }
-  .way li { margin-bottom: var(--s-2); }
-  .way.alt { border-top-color: var(--line); }
-
-  /* Beta */
-  .beta { background: var(--ink); color: var(--on-dark); border-radius: var(--r-xl); padding: var(--s-8); display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--s-7); align-items: center; }
-  .beta .h2 { color: #fff; margin-bottom: var(--s-4); }
-  .beta p { margin: 0 0 var(--s-4); color: var(--on-dark-soft); max-width: var(--measure); }
-  .beta dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--s-3) var(--s-5); }
-  .beta dt { font: 700 1.6rem/1 var(--display); color: #fff; }
-  .beta dd { margin: 0; align-self: center; color: var(--on-dark); }
-  .beta .cta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
-  .beta .cta .small { color: var(--on-dark-soft); }
+  /* Pricing */
+  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
+  .plan { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); display: flex; flex-direction: column; scroll-margin-top: var(--s-6); }
+  .plan.featured { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .plan-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); margin-bottom: var(--s-1); }
+  .plan .desc { color: var(--ink-soft); margin: 0 0 var(--s-5); }
+  .price { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-1); }
+  .price b { font-size: 2.25rem; font-weight: 650; letter-spacing: -0.03em; line-height: 1; }
+  .price span { color: var(--ink-soft); }
+  .price-note { font-size: var(--t-small); color: var(--ink-soft); margin: var(--s-2) 0 var(--s-5); }
+  .plan ul { list-style: none; padding: var(--s-5) 0 0; margin: 0 0 var(--s-6); border-top: 1px solid var(--rule); flex: 1; }
+  .plan li { display: flex; gap: var(--s-3); padding: 6px 0; }
+  .plan .actions .btn { flex: 1 1 auto; }
+  .tag.beta { color: var(--primary-hover); background: #E6F1F1; border-color: #BFDCDC; }
 
   /* FAQ */
-  .faq { max-width: 46rem; margin-top: var(--s-6); }
+  .faq-wrap { display: grid; grid-template-columns: 1fr 2fr; gap: var(--s-8); }
+  .faq-wrap .section-head { margin: 0; }
   .faq details { border-top: 1px solid var(--line); }
   .faq details:last-child { border-bottom: 1px solid var(--line); }
-  .faq summary { list-style: none; cursor: pointer; padding: var(--s-5) 0; font: 700 1.1rem/1.3 var(--display); display: flex; justify-content: space-between; gap: var(--s-4); }
+  .faq summary { list-style: none; cursor: pointer; padding: var(--s-5) 0; font-weight: 600; display: flex; justify-content: space-between; gap: var(--s-4); }
   .faq summary::-webkit-details-marker { display: none; }
-  .faq summary::after { content: "+"; font: 400 1.5rem/1 var(--body); color: var(--ink-soft); }
-  .faq details[open] summary::after { content: "\2212"; }
-  .faq details p { margin: 0 0 var(--s-5); color: var(--ink-soft); max-width: var(--measure); }
+  .faq summary::after { content: ""; width: 8px; height: 8px; flex: none; margin: 5px 4px 0 0; border-right: 1.5px solid var(--ink-soft); border-bottom: 1.5px solid var(--ink-soft); transform: rotate(45deg); transition: transform 150ms; }
+  .faq details[open] summary::after { transform: rotate(-135deg); margin-top: 9px; }
+  .faq details p { margin: 0 0 var(--s-5); color: var(--ink-soft); max-width: 40rem; }
 
-  /* Name */
-  .word { display: flex; gap: var(--s-7); align-items: baseline; flex-wrap: wrap; }
-  .word .big { font: 800 clamp(3.5rem, 10vw, 7rem)/0.9 var(--display); letter-spacing: -0.04em; color: var(--seg-1); }
-  .word p { margin: 0; max-width: 32rem; }
-  .word em { font-style: normal; color: var(--ink-soft); }
+  /* Closing CTA */
+  .closing { display: flex; justify-content: space-between; align-items: center; gap: var(--s-6); flex-wrap: wrap; background: var(--ink); color: var(--on-dark-soft); border-radius: var(--r-xl); padding: var(--s-7); }
+  .closing .h2 { color: #fff; margin-bottom: var(--s-2); }
+  .closing p { margin: 0; }
+  .closing .btn { background: #fff; border-color: #fff; color: var(--ink); }
+  .closing .btn:hover { background: var(--rule); border-color: var(--rule); color: var(--ink); }
+  .closing .btn-ghost { background: transparent; border-color: #5F6C85; color: #fff; }
+  .closing .btn-ghost:hover { background: transparent; border-color: var(--on-dark); color: #fff; }
 
-  @media (max-width: 860px) {
-    section { padding: var(--s-7) 0; }
-    .hero { padding: var(--s-5) 0 var(--s-7); }
-    .pair, .recoup-head, .ways, .beta { grid-template-columns: 1fr; gap: var(--s-6); }
-    .beta { padding: var(--s-6) var(--s-5); }
+  /* Footer */
+  .foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--s-6); margin-bottom: var(--s-6); }
+  .site-footer .foot-grid nav { display: block; margin: 0; }
+  .foot-grid img { height: 24px; width: auto; margin-bottom: var(--s-3); }
+  .foot-grid h2 { font-size: var(--t-small); font-weight: 600; color: var(--ink); margin: 0 0 var(--s-2); }
+  .foot-grid ul { list-style: none; padding: 0; margin: 0; }
+  .foot-grid li a { display: inline-block; padding: 6px 0; text-decoration: none; }
+  .foot-grid li a:hover { text-decoration: underline; }
+  .site-footer .legal { border-top: 1px solid var(--rule); padding-top: var(--s-5); }
+
+  @media (max-width: 900px) {
+    main section { padding: var(--s-8) 0; }
+    .hero { grid-template-columns: 1fr; padding: var(--s-7) 0 var(--s-8); gap: var(--s-7); }
+    .pair, .plans, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
+    .steps { grid-template-columns: 1fr; gap: var(--s-5); }
   }
   @media (max-width: 640px) {
-    .bar { height: 40px; }
-    .seg { padding: 0; }
-    .seg b, .seg span { display: none; }
-    .bar.open .seg + .seg { margin-left: 5px; }
-    .bar.open .seg { border-radius: var(--r-sm); }
-    .legend { display: block; }
-    .strip { gap: 6px; height: 180px; }
-    .months { gap: 6px; }
-    .months span { font-size: 0.72rem; }
+    main section { padding: var(--s-7) 0; }
+    .panel-body, .statement, .plan, .chart { padding: var(--s-4); }
+    .payouts .terms-col { display: none; }
+    .strip { gap: 4px; height: 170px; }
+    .months { gap: 4px; }
+    .months span { font-size: 0.7rem; }
     .col .amt { display: none; }
-    .word { gap: var(--s-4); }
+    .closing { padding: var(--s-6) var(--s-5); }
+    .closing .actions, .closing .actions .btn { width: 100%; }
+    .foot-grid { grid-template-columns: 1fr 1fr; }
+    .foot-grid > div:first-child { grid-column: 1 / -1; }
   }
 </style>
 </head>
@@ -147,181 +170,228 @@
   <header class="site-header">
     <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
     <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="#how">How it works</a>
+      <a class="nav-link" href="#pricing">Pricing</a>
       <a class="nav-link" href="calculator/">Calculator</a>
-      <a class="btn btn-sm" data-link="reserve" href="#beta">Join the free beta</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="#beta">Join the beta</a>
     </nav>
   </header>
 
   <main>
     <section class="hero" aria-labelledby="hero-title">
-      <h1 class="h-hero" id="hero-title">Everyone gets their cut. Nobody does the math.</h1>
-      <p class="lead">Dioba turns your game's revenue into a clear statement for every composer, artist, co-developer and publisher on a revenue share.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
-        <a class="btn" data-link="download" href="#ways">Get the Google Sheet</a>
-      </div>
-      <p class="reassure small">Free. Runs in your browser. Your numbers never leave your device.</p>
-
-      <figure class="split" aria-label="Example: August revenue of 5,200 euros split between four people">
-        <div class="split-head">
-          <strong>August revenue</strong>
-          <span class="small">€5,200 received from Steam</span>
+      <div>
+        <p class="eyebrow">For indie game teams on a revenue share</p>
+        <h1 class="h-hero" id="hero-title">Revenue-share payouts, calculated and explained</h1>
+        <p class="lead">Dioba splits your game's revenue between composers, artists, co-developers and publishers, including advances, recoupment and caps, and gives every person a statement they can check.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
+          <a class="btn" data-link="download" href="#pricing">Get the Google Sheet</a>
         </div>
-        <div class="bar" id="bar">
-          <div class="seg s1"><b>€520</b><span>Ana</span></div>
-          <div class="seg s2"><b>€780</b><span>Marko</span></div>
-          <div class="seg s3"><b>€1,300</b><span>Iva</span></div>
-          <div class="seg s4"><b>€2,600</b><span>Studio</span></div>
-        </div>
-        <ul class="legend">
-          <li><i style="background:var(--seg-1)"></i>Ana, composer<b>€520</b></li>
-          <li><i style="background:var(--seg-2)"></i>Marko, artist<b>€780</b></li>
-          <li><i style="background:var(--seg-3)"></i>Iva, co-developer<b>€1,300</b></li>
-          <li><i style="background:var(--seg-4)"></i>Studio<b>€2,600</b></li>
+        <ul class="facts">
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free, no account</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Numbers stay on your device</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Works with any store</li>
         </ul>
-        <figcaption class="caption small">An example team: Ana gets 10% from the first euro, Marko 15% and Iva 25% once a €10,000 advance is paid back. Dioba works out every month like this one.</figcaption>
+      </div>
+
+      <figure class="panel" aria-label="Example: August revenue of 5,200 euros split between four people">
+        <div class="panel-top"><strong>Payouts, August 2026</strong><span class="tag">Example</span></div>
+        <div class="panel-body">
+          <div class="total"><span>Revenue received from Steam</span><b>€5,200.00</b></div>
+          <div class="bar" aria-hidden="true">
+            <i style="flex:10;background:var(--seg-1)"></i><i style="flex:15;background:var(--seg-2)"></i><i style="flex:25;background:var(--seg-3)"></i><i style="flex:50;background:var(--seg-4)"></i>
+          </div>
+          <table class="payouts">
+            <thead><tr><th>Recipient</th><th class="terms-col">Terms</th><th class="num">Payable</th></tr></thead>
+            <tbody>
+              <tr><td><span class="who"><i class="dot" style="background:var(--seg-1)"></i>Ana</span><span class="role">Composer</span></td><td class="terms terms-col">10% from first euro</td><td class="num">€520.00</td></tr>
+              <tr><td><span class="who"><i class="dot" style="background:var(--seg-2)"></i>Marko</span><span class="role">Artist</span></td><td class="terms terms-col">15% after recoupment</td><td class="num">€780.00</td></tr>
+              <tr><td><span class="who"><i class="dot" style="background:var(--seg-3)"></i>Iva</span><span class="role">Co-developer</span></td><td class="terms terms-col">25% after recoupment</td><td class="num">€1,300.00</td></tr>
+              <tr><td><span class="who"><i class="dot" style="background:var(--seg-4)"></i>Studio</span><span class="role">Remainder</span></td><td class="terms terms-col">50%</td><td class="num">€2,600.00</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption class="panel-foot">The €10,000 advance was fully recouped in April, so shares after recoupment are now paid.</figcaption>
       </figure>
     </section>
 
-    <section aria-labelledby="recoup-title">
-      <div class="recoup-head">
-        <h2 class="h2" id="recoup-title">Why Marko and Iva earned nothing until April</h2>
-        <p class="lead">The first €10,000 paid back the advance. Only after that did the "after recoupment" shares start. Dioba tracks that line for you, month by month, so nobody has to ask.</p>
+    <section id="how" aria-labelledby="how-title">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2 class="h2" id="how-title">From revenue received to a statement in three steps</h2>
       </div>
-      <div class="strip" id="strip" role="img" aria-label="Revenue from January to August. January to March fully pays back the advance; April pays the last 200 euros and 1,600 euros is split; May to August is fully split."></div>
-      <div class="months" id="months" aria-hidden="true"></div>
-      <div class="key">
-        <span><i style="background:var(--recoup)"></i>Paying back the €10,000 advance</span>
-        <span><i style="background:var(--primary)"></i>Split between the team</span>
+      <ol class="steps">
+        <li><h3 class="h3">Enter each person's terms</h3><p>Share percentage, whether it starts from the first euro or after recoupment, any cap, and flat fees.</p></li>
+        <li><h3 class="h3">Add the revenue you received</h3><p>The money that reached you each month from Steam, itch.io, Epic, consoles or a publisher.</p></li>
+        <li><h3 class="h3">Send every person their statement</h3><p>Dioba works out what each person is owed and produces a statement as PDF, plus a CSV for your payouts.</p></li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="recoup-title">
+      <div class="section-head">
+        <p class="eyebrow">Recoupment, tracked month by month</p>
+        <h2 class="h2" id="recoup-title">See exactly when each share starts paying</h2>
+        <p class="lead">In this example, the first €10,000 repays the advance. Shares that start after recoupment begin in April, and Dioba records the switch so nobody has to ask.</p>
+      </div>
+      <div class="chart">
+        <div class="strip" id="strip" role="img" aria-label="Revenue from January to August. January to March fully pays back the advance; April pays the last 200 euros and 1,600 euros is split; May to August is fully split."></div>
+        <div class="months" id="months" aria-hidden="true"></div>
+        <div class="key">
+          <span><i style="background:var(--recoup)"></i>Repaying the €10,000 advance</span>
+          <span><i style="background:var(--primary)"></i>Split between the team</span>
+        </div>
       </div>
     </section>
 
     <section aria-labelledby="statement-title">
       <div class="pair">
         <div>
-          <h2 class="h2" id="statement-title">A statement nobody argues with</h2>
-          <p>Every person gets the same clear page: what came in, what their share is based on, what they're owed this month, and how much they've been paid so far.</p>
-          <p>The math is written out, so your composer can check it without asking you at midnight.</p>
+          <p class="eyebrow">Statements</p>
+          <h2 class="h2" id="statement-title">One clear statement for every person</h2>
+          <p>Each collaborator sees what came in, what their share is calculated on, what they're owed this month and what they've been paid so far. Every figure traces back to the revenue and the contract terms.</p>
+          <ul class="checks">
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Advances, recoupment and caps handled for you</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Running totals and remaining cap on every statement</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Save as PDF or export payouts as CSV</li>
+          </ul>
         </div>
         <div class="card statement" aria-label="Example statement">
-          <h3 class="h3">Revenue-share statement, August 2026</h3>
-          <p class="who">Ana, composer, 10% from first euro</p>
+          <div class="doc-head">
+            <div>
+              <h3 class="h3">Revenue-share statement</h3>
+              <p class="meta" style="margin:0">August 2026</p>
+            </div>
+            <img src="assets/logo.svg" alt="" width="318" height="92">
+          </div>
+          <p class="meta">Ana, composer · 10% from first euro</p>
           <div class="statement-row"><span>Revenue received this month</span><span>€5,200.00</span></div>
           <div class="statement-row"><span>Your share is calculated on</span><span>€5,200.00</span></div>
           <div class="statement-row pay"><span>Payable to you</span><span>€520.00</span></div>
           <div class="statement-row"><span>Paid to you so far</span><span>€2,220.00</span></div>
-          <div class="statement-row"><span>Cap left</span><span>€2,780.00</span></div>
+          <div class="statement-row"><span>Cap remaining</span><span>€2,780.00</span></div>
           <p class="fine">Calculated from the revenue and contract settings entered by the studio.</p>
         </div>
       </div>
     </section>
 
-    <section id="ways" aria-labelledby="ways-title">
-      <h2 class="h2" id="ways-title">Two free ways to use it</h2>
-      <p class="lead" style="margin-top: var(--s-4)">Same math, same statements. Pick whichever fits how your team works.</p>
-      <div class="ways">
-        <div class="way">
-          <h3 class="h3">Web calculator</h3>
-          <p class="small">Nothing to install or sign up for.</p>
-          <ul>
-            <li>Splits, recoupment and caps for your whole team</li>
-            <li>A statement per person, saved as PDF</li>
-            <li>Payouts exported as CSV</li>
-            <li>Your numbers stay in your own browser</li>
-          </ul>
-          <a class="btn btn-primary" href="calculator/">Open the calculator</a>
-        </div>
-        <div class="way alt">
-          <h3 class="h3">Google Sheet</h3>
-          <p class="small">A file you own and can edit.</p>
-          <ul>
-            <li>The same rules, as a spreadsheet</li>
-            <li>Works in Google Sheets, Excel and LibreOffice</li>
-            <li>Keep it next to your other studio records</li>
-            <li>Free, with your email so we can send updates</li>
-          </ul>
-          <a class="btn" data-link="download" href="#ways">Get the Google Sheet</a>
-        </div>
+    <section id="pricing" aria-labelledby="pricing-title">
+      <div class="section-head">
+        <p class="eyebrow">Pricing</p>
+        <h2 class="h2" id="pricing-title">Free to start. Automate when you're ready.</h2>
+        <p class="lead">The calculator and the spreadsheet use the same math and produce the same statements.</p>
       </div>
-    </section>
-
-    <section id="beta" aria-labelledby="beta-title">
-      <div class="beta on-dark">
-        <div>
-          <h2 class="h2" id="beta-title">The automated version is in free beta</h2>
-          <p>Connect your Steam financial key once. Dioba pulls your sales every day and keeps every statement up to date. Your key stays inside your own spreadsheet.</p>
-          <dl>
-            <dt>€0</dt><dd>for the whole beta, with no card needed</dd>
-            <dt>€99</dt><dd>a year, locked for life, for the first 10 founding studios</dd>
-            <dt>€19</dt><dd>a month planned for everyone else after launch</dd>
-          </dl>
+      <div class="plans" id="ways">
+        <div class="plan">
+          <div class="plan-head"><h3 class="h3">Free tools</h3></div>
+          <p class="desc">Web calculator and Google Sheet</p>
+          <div class="price"><b>€0</b><span>forever</span></div>
+          <p class="price-note">No account or card needed.</p>
+          <ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Splits, recoupment and caps for your whole team</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>A statement per person, saved as PDF</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Payouts exported as CSV</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Sheet works in Google Sheets, Excel and LibreOffice</li>
+          </ul>
+          <div class="actions">
+            <a class="btn btn-primary" href="calculator/">Open the calculator</a>
+            <a class="btn" data-link="download" href="#pricing">Get the Google Sheet</a>
+          </div>
         </div>
-        <div class="cta">
-          <a class="btn btn-accent" data-link="reserve" href="#beta">Reserve a founding spot</a>
-          <span class="small">Takes one minute. Nothing is charged now.</span>
+        <div class="plan featured" id="beta">
+          <div class="plan-head"><h3 class="h3">Dioba Sync</h3><span class="tag beta">Free during beta</span></div>
+          <p class="desc">Automatic Steam sales import, statements always up to date</p>
+          <div class="price"><b>€99</b><span>/ year, locked for life</span></div>
+          <p class="price-note">For the first 10 founding studios. €0 during the beta; €19 / month planned for everyone else after launch.</p>
+          <ul>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Connect your Steam financial key once</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Sales pulled in every day</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Every statement kept up to date</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Your key stays in your own spreadsheet</li>
+          </ul>
+          <div class="actions">
+            <a class="btn btn-primary" data-link="reserve" href="#beta">Reserve a founding spot</a>
+          </div>
+          <p class="small" style="margin:var(--s-3) 0 0">Takes one minute. Nothing is charged now.</p>
         </div>
       </div>
     </section>
 
     <section aria-labelledby="faq-title">
-      <h2 class="h2" id="faq-title">Questions</h2>
-      <div class="faq">
-        <details>
-          <summary>Is it really free?</summary>
-          <p>Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it.</p>
-        </details>
-        <details>
-          <summary>Where are my numbers stored?</summary>
-          <p>In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account.</p>
-        </details>
-        <details>
-          <summary>Does it work for itch.io, Epic or console sales?</summary>
-          <p>Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam.</p>
-        </details>
-        <details>
-          <summary>What do "from first euro" and "after recoupment" mean?</summary>
-          <p>"From first euro" shares are paid on every euro you receive. "After recoupment" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies.</p>
-        </details>
-        <details>
-          <summary>Is this legal or tax advice?</summary>
-          <p>No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant.</p>
-        </details>
-        <details>
-          <summary>Who makes Dioba?</summary>
-          <p>A solo developer in Croatia who thinks splitting revenue should be the easy part of making a game together. Write any time: <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
-        </details>
+      <div class="faq-wrap">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2 class="h2" id="faq-title">Common questions</h2>
+          <p class="small" style="margin-top:var(--s-4)">Something else? Email <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Is it really free?</summary>
+            <p>Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it.</p>
+          </details>
+          <details>
+            <summary>Where are my numbers stored?</summary>
+            <p>In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account.</p>
+          </details>
+          <details>
+            <summary>Does it work for itch.io, Epic or console sales?</summary>
+            <p>Yes. Type in the revenue you received from any store, and the calculator splits it the same way. The automatic sync starts with Steam.</p>
+          </details>
+          <details>
+            <summary>What do "from first euro" and "after recoupment" mean?</summary>
+            <p>"From first euro" shares are paid on every euro you receive. "After recoupment" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies.</p>
+          </details>
+          <details>
+            <summary>Is this legal or tax advice?</summary>
+            <p>No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant.</p>
+          </details>
+          <details>
+            <summary>Who makes Dioba?</summary>
+            <p>An independent developer in Croatia. The name is the Croatian word for dividing something into shares. Write any time: <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+          </details>
+        </div>
       </div>
     </section>
 
-    <section aria-labelledby="word-title">
-      <div class="word">
-        <span class="big" id="word-title">dioba</span>
-        <p><em>Croatian, noun.</em> The dividing of something into shares.</p>
+    <section aria-labelledby="closing-title" style="border-top:none;padding-top:0">
+      <div class="closing on-dark">
+        <div>
+          <h2 class="h2" id="closing-title">Work out this month's payouts</h2>
+          <p>Free, in your browser, with no sign-up.</p>
+        </div>
+        <div class="actions">
+          <a class="btn" href="calculator/">Open the calculator</a>
+          <a class="btn btn-ghost" data-link="reserve" href="#beta">Join the beta</a>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <nav aria-label="Footer">
-      <a href="calculator/">Calculator</a>
-      <a href="privacy.html">Privacy</a>
-      <a href="terms.html">Terms</a>
-      <a data-link="email" href="mailto:hello@dioba.app">Contact</a>
-    </nav>
-    <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
-    <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    <div class="foot-grid">
+      <div>
+        <img src="assets/logo.svg" alt="Dioba" width="318" height="92">
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i>: Croatian for dividing something into shares.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul><li><a href="calculator/">Calculator</a></li><li><a data-link="download" href="#pricing">Google Sheet</a></li><li><a href="#pricing">Pricing</a></li></ul>
+      </nav>
+      <nav aria-label="Company">
+        <h2>Company</h2>
+        <ul><li><a data-link="email" href="mailto:hello@dioba.app">Contact</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="terms.html">Terms</a></li></ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+      <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    </div>
   </footer>
 </div>
 
 <script src="calculator/engine.js"></script>
 <script>
 (function () {
-  // Split bar: open once after load
-  var bar = document.getElementById('bar');
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) bar.classList.add('open');
-  else setTimeout(function () { bar.classList.add('open'); }, 500);
-
-  // Recoupment strip, computed with the same engine as the calculator
+  // Recoupment chart, computed with the same engine as the calculator
   if (!window.DiobaEngine) return;
   var r = DiobaEngine.compute(DiobaEngine.exampleInput());
   var max = Math.max.apply(null, r.months.map(function (m) { return m.revenue; }));
@@ -331,7 +401,7 @@
     var col = document.createElement('div'); col.className = 'col';
     var amt = document.createElement('div'); amt.className = 'amt'; amt.textContent = '€' + m.revenue.toLocaleString('en-US');
     var stack = document.createElement('div'); stack.className = 'stack';
-    stack.style.height = (m.revenue / max * 88) + '%';
+    stack.style.height = (m.revenue / max * 86) + '%';
     var paid = document.createElement('div'); paid.className = 'paid'; paid.style.flex = String(m.recouped);
     var shared = document.createElement('div'); shared.className = 'shared'; shared.style.flex = String(m.available);
     stack.appendChild(paid); stack.appendChild(shared);
