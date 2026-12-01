@@ -64,9 +64,18 @@ Lines stay under 70 characters (`--measure: 36rem`). Sentence case everywhere; n
 - **Cards**: surface, 1px line border, `--r-lg`, `--s-5` padding. Only used for real objects (a statement, a form), never for decoration.
 - **Split bar**: the signature. A thin (10px) bar of segments sized by share, 3px gaps, inside the payout panel, with matching colour dots in the table below.
 - **Statement**: label left, figure right, rule between rows; the payable row in primary, bold.
-- **Navigation**: wordmark left; text links (How it works, Pricing, Calculator) and one primary button right; 1px rule under the header.
-- **Section labels**: a short sentence-case eyebrow in primary above each section heading.
-- **Footer**: links to Calculator, Privacy, Terms, Contact; the Valve disclaimer and the not-advice line.
+- **Navigation**: wordmark left; text links (Dioba Sync, Pricing, Calculator) and one primary "Join the beta" button right; 1px rule under the header. The same on every page; the current page's link is ink (`aria-current="page"`).
+- **Section headings**: a heading and at most one lead sentence. No eyebrow labels above headings, no check-mark lists, no dark banners.
+- **Footer**: logo with "Revenue-share statements for indie game teams" and the meaning of *dioba*; Product (Calculator, Google Sheet, Dioba Sync beta, Pricing) and Company (Contact, Privacy, Terms) columns; the Valve/Google disclaimer and the not-advice line. Styles live in `tokens.css`.
+- **Forms** (`assets/forms.css`): one card, labels above inputs, "optional" in ink-soft beside the label, radio choices for closed answers, a status line under the button for errors. Without JavaScript the form still posts and the server redirects.
+- **Tables** for data and comparisons: surface, 1px line border, `--r-lg`, small ink-soft headers, rules between rows.
+
+## Motion
+
+- **The landing stage** (`assets/intro3d.js`, three.js served from `assets/vendor/`): the one big moment. A jar of the month's revenue pays out coins and notes onto each person's pedestal, then the band shrinks and the logo builds itself from its share wedges. Amounts come from the calculator engine, never typed.
+- **The live ledger** under the hero plays January to August once, with pause, replay and month tabs.
+- Everything else is quiet: no fade-in on scroll, no hover animations on cards.
+- `prefers-reduced-motion`: no animation at all; the stage shows the logo banner and the ledger shows August.
 
 ## Imagery and icons
 
