@@ -270,8 +270,22 @@ export function run(opts) {
     fitToStage(w, h);
   }
 
+  // Where the camera is at time t (seconds): crane in, slow drift while pouring, gentle push at the end.
+  // Used by the animation and by fitToStage, so the fit is checked against the real camera path.
+  function cameraPose(t) {
+    var intro = ease(clamp01(t / 1.6));
+    var drift = clamp01((t - T_TILT) / (T_DONE - T_TILT));
+    var push = ease(clamp01((t - T_DONE) / 1.4));
+    return {
+      dist: baseDist * (1.38 - 0.38 * intro) * (1 - 0.07 * push),
+      elev: ELEV + (1 - intro) * 0.28 + 0.05 * push,
+      azim: -0.38 * (1 - intro) + 0.12 * Math.sin(drift * Math.PI * 0.5) - 0.05 * push
+    };
+  }
+
   // Moves the camera back until the name cards, the pedestals and the jar all fit inside the stage,
-  // checked at the closest point the camera reaches (the push at the end).
+  // checked at every moment the cards are on screen (from when they appear until the logo takes over).
+  var CARD_LIFT = 12;   // name cards sit this many pixels higher than the pedestal's front edge
   function fitToStage(w, h) {
     var v = new THREE.Vector3(), hostBox = host.getBoundingClientRect();
     var pot = hud.querySelector('.hud-pot');
@@ -279,28 +293,33 @@ export function run(opts) {
     var cardH = 0;
     list.forEach(function (x) { cardH = Math.max(cardH, x.card.offsetHeight || 0); });
     if (!cardH) cardH = 84;
-    var bottomLimit = h - 12;
+    var bottomLimit = h - 36;   // clear space under the lowest name card
     if (portrait && labelHost !== hud) bottomLimit = labelHost.getBoundingClientRect().top - hostBox.top - 10;
     var side = portrait ? 8 : 72;   // cards are centred on their pedestal and about 120px wide
+    var times = [];
+    for (var tt = T_RISE + 0.6; tt <= T_END; tt += 0.2) times.push(tt);
+    times.push(T_END);
     for (var k = 0; k < 40; k++) {
-      placeCamera(baseDist * 0.93, ELEV + 0.05, -0.05);
-      camera.updateMatrixWorld();
       var ok = true;
+      times.forEach(function (tt) {
+      var cp = cameraPose(tt);
+      placeCamera(cp.dist, cp.elev, cp.azim);
+      camera.updateMatrixWorld();
       list.forEach(function (x, i) {
         var px = spots[i][0], pz = spots[i][1];
         // the card hangs under the pedestal's front edge; on phones the pedestal itself must clear the card grid
         v.set(px, 0, pz + (portrait ? 1.06 : 1.12)).project(camera);
         var sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h;
-        if ((portrait ? sy : sy + cardH) > bottomLimit) ok = false;
+        if ((portrait ? sy : sy - CARD_LIFT + cardH) > bottomLimit) ok = false;
         if (sx < side || sx > w - side) ok = false;
       });
       v.set(0, 3.75, JZ).project(camera);
       if ((1 - v.y) / 2 * h < topLimit) ok = false;
+      });
       if (ok) break;
       baseDist *= 1.05;
     }
   }
-  resize();
   window.addEventListener('resize', resize);
 
   // ---------- Flying money and effects ----------
@@ -371,13 +390,8 @@ export function run(opts) {
     var t = clock.elapsedTime;
 
     // Camera: crane in, slow drift while pouring, gentle push at the end
-    var intro = ease(clamp01(t / 1.6));
-    var drift = clamp01((t - T_TILT) / (T_DONE - T_TILT));
-    var push = ease(clamp01((t - T_DONE) / 1.4));
-    var dist = baseDist * (1.38 - 0.38 * intro) * (1 - 0.07 * push);
-    var elev = ELEV + (1 - intro) * 0.28 + 0.05 * push;
-    var azim = -0.38 * (1 - intro) + 0.12 * Math.sin(drift * Math.PI * 0.5) - 0.05 * push;
-    placeCamera(dist, elev, azim);
+    var cp = cameraPose(t);
+    placeCamera(cp.dist, cp.elev, cp.azim);
     if (shakeT >= 0) {
       shakeT += dt; var sk = 1 - shakeT / 0.28;
       if (sk <= 0) shakeT = -1;
@@ -505,7 +519,7 @@ export function run(opts) {
     if (!portrait) list.forEach(function (x) {
       vproj.set(x.group.position.x, 0, x.group.position.z + 1.12).project(camera);
       x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
-      x.card.style.top = ((1 - vproj.y) / 2 * 100) + '%';
+      x.card.style.top = 'calc(' + ((1 - vproj.y) / 2 * 100) + '% - ' + CARD_LIFT + 'px)';
     });
 
     renderer.render(scene, camera);
@@ -528,6 +542,7 @@ export function run(opts) {
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
   }
 
+  resize();   // sizes the canvas and fits the camera (needs the timeline above)
   frame();
   return { freeze: freeze, teardown: teardown };
 }

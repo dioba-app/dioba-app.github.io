@@ -497,7 +497,8 @@
 })();
 </script>
 <script type="module">
-  window.diobaLoad3D = function () { return import('./assets/intro3d.js'); };
+  // ?v= makes browsers fetch the new file after an update instead of a cached copy
+  window.diobaLoad3D = function () { return import('./assets/intro3d.js?v=20261201c'); };
   window.dispatchEvent(new Event('dioba-3d-ready'));
 </script>
 <script>
