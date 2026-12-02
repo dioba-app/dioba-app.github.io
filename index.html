@@ -175,6 +175,7 @@
   .hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 180ms ease; }
   .stage.logo .hud { opacity: 0; }
   .hud-pot { position: absolute; top: clamp(14px, 3.5vh, 30px); left: 0; right: 0; text-align: center; padding: 0 var(--s-4); }
+  @media (min-width: 900px) { .hud-pot { top: 42%; transform: translateY(-50%); left: clamp(24px, 5vw, 96px); right: auto; width: min(18vw, 260px); text-align: left; padding: 0; } .hud-pot p { line-height: 1.4; } }
   .hud-pot b { display: block; font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 650; letter-spacing: -0.03em; line-height: 1.05; }
   .hud-pot p { margin: var(--s-1) 0 0; font-size: var(--t-small); color: var(--ink-soft); }
   .hud-card { position: absolute; transform: translate(-50%, 0); min-width: 118px; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: 0 8px 24px -14px rgba(26,39,64,.35); opacity: 0; transition: opacity 450ms ease, border-color 300ms; }
@@ -490,7 +491,8 @@
     setTimeout(start, 850);   // wait for the stage to grow back
   });
   // Play once the stage is on screen
-  if ('IntersectionObserver' in window) {
+  if (/[?&]capture=1(&|$)/.test(location.search)) start();   // development: frame capture starts at once
+  else if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { io.disconnect(); start(); } }, { threshold: 0.3 });
     io.observe(stage);
   } else start();
@@ -498,7 +500,7 @@
 </script>
 <script type="module">
   // ?v= makes browsers fetch the new file after an update instead of a cached copy
-  window.diobaLoad3D = function () { return import('./assets/intro3d.js?v=20261201c'); };
+  window.diobaLoad3D = function () { return import('./assets/intro3d.js?v=20261202j'); };
   window.dispatchEvent(new Event('dioba-3d-ready'));
 </script>
 <script>
