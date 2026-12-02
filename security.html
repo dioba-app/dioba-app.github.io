@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security | Dioba</title>
+<link rel="canonical" href="https://dioba.app/security.html">
+<meta name="description" content="How Dioba Sync protects your Steam financial key, your sales and your team's statements: read-only key locked to one server, encryption, private links and nightly encrypted backups.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#1A2740">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/tokens.css">
+<script src="assets/site.js"></script>
+<style>
+  .legal { max-width: 44rem; padding: var(--s-6) 0 var(--s-8); }
+  .legal .h1 { margin-bottom: var(--s-2); }
+  .legal .updated { margin: 0 0 var(--s-6); }
+  .legal .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5); margin-bottom: var(--s-7); }
+  .legal .summary p { margin: 0; }
+  .legal h2 { font: 700 1.3rem/1.25 var(--display); margin: var(--s-7) 0 var(--s-3); }
+  .legal p, .legal li { max-width: var(--measure); }
+  .legal ul { padding-left: 1.2rem; }
+  .legal li { margin-bottom: var(--s-2); }
+  .legal code { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: .92em; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="./"><img src="assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="sync.html">Dioba Sync</a>
+      <a class="nav-link" href="./#pricing">Pricing</a>
+      <a class="nav-link" href="calculator/">Calculator</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="reserve.html">Join the beta</a>
+    </nav>
+  </header>
+
+  <main class="legal">
+    <h1 class="h1">Security</h1>
+    <p class="updated small">Last updated 2 December 2026</p>
+    <div class="summary"><p>In short: the Steam key you give Dioba Sync can only read sales reports, works only from Dioba's server, is stored encrypted, and you can switch it off in Steamworks at any moment. You don't have to share a key at all: you can import Steam's sales report as a CSV file instead.</p></div>
+
+    <h2>Your Steam financial key</h2>
+    <ul>
+      <li><b>It can only read sales.</b> The key comes from a Financial API Group you create in Steamworks. Dioba uses it for two read-only calls: which days have new or changed sales, and the sales for those days (<a href="https://partner.steamgames.com/doc/webapi/IPartnerFinancialsService">Steamworks documentation</a>). It can't change prices, builds, store pages or anything else.</li>
+      <li><b>It only works from Dioba's server.</b> During setup you add Dioba's server address to the key's allowed IP addresses in Steamworks. A copy of the key used from anywhere else is refused by Steam.</li>
+      <li><b>It's encrypted.</b> Dioba checks the key with Steam, then stores it encrypted with AES-256-GCM. The encryption key is a separate file on the server, outside the database and the website, readable only by the app. Each encrypted key is tied to its studio, so it can't be moved to another account.</li>
+      <li><b>It's never shown again.</b> After you save it, Dioba shows only its last four characters. It never appears in logs, error messages or emails; our automated tests check this.</li>
+      <li><b>You stay in control.</b> Revoke the key in Steamworks whenever you like and syncing stops at once. The "Delete everything" button removes the key and all your data from Dioba.</li>
+    </ul>
+
+    <h2>No key at all</h2>
+    <p>If you'd rather not share a key, export your sales report from Steamworks and import the CSV file on your game's Revenue page. You pick the date and amount columns and see the monthly totals before anything is saved. Dioba keeps only those monthly totals; the file itself is deleted. The same import works for itch.io, Epic, console stores and publisher statements.</p>
+
+    <h2>Logging in</h2>
+    <ul>
+      <li>There are no passwords. You log in with a link emailed to you. It works once, for 15 minutes, and only after you press a button, so email scanners that open links can't use it.</li>
+      <li>Login links and sessions are stored only as one-way hashes, so even a copy of the database can't be used to log in.</li>
+      <li>Session cookies are <code>HttpOnly</code>, <code>Secure</code> and <code>SameSite</code>. Every form carries a token and must come from dioba.app. Login requests are rate limited, and an unknown email gets the same answer as a known one.</li>
+    </ul>
+
+    <h2>Your collaborators' statements</h2>
+    <ul>
+      <li>Nothing is sent until you review a month and press Send. Each statement is saved exactly as it was sent; if the numbers change later, Dioba shows which ones differ instead of changing them silently.</li>
+      <li>Each person gets a private link to their own statements. The link is long and random, and Dioba stores it hashed for lookups and encrypted so you can copy it. It shows that person's statements and nothing about anyone else. Making a new link stops the old one.</li>
+      <li>The History page records every change to revenue, teams, deals, imports and statements, with who made it and when. Entries can't be edited.</li>
+    </ul>
+
+    <h2>Where your data lives</h2>
+    <ul>
+      <li>Dioba runs on its own server in France (EU), hosted by Contabo. Studios can't see each other's data: every page and form checks that what you open belongs to your studio, and our tests try to break this.</li>
+      <li>Every night the databases are encrypted (AES-256-GCM) on the server, then copied to separate storage in the EU (Backblaze, Amsterdam). The storage company can't read them. Each night's copy is downloaded again and checked to make sure it would restore. Backups are kept for 30 days.</li>
+      <li>Emails (login links and statements) are delivered by Resend.</li>
+    </ul>
+    <p>More detail on what we collect and why is in the <a href="privacy.html">privacy policy</a>.</p>
+
+    <h2>Found a problem?</h2>
+    <p>If you think you've found a security issue, email <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>. We'll reply within two working days and fix confirmed issues as fast as we can. Please don't test against other studios' data.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-grid">
+      <div>
+        <img src="assets/logo.svg" alt="Dioba" width="318" height="92">
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i> is Croatian for dividing something into shares.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul><li><a href="calculator/">Calculator</a></li><li><a data-link="download" href="sheet.html">Google Sheet</a></li><li><a href="sync.html">Dioba Sync beta</a></li><li><a href="./#pricing">Pricing</a></li></ul>
+      </nav>
+      <nav aria-label="Company">
+        <h2>Company</h2>
+        <ul><li><a data-link="email" href="mailto:hello@dioba.app">Contact</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="security.html">Security</a></li><li><a href="terms.html">Terms</a></li></ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation or Google. Steam is a trademark of Valve Corporation.</p>
+      <p>Dioba calculates from the numbers and contract settings you enter. It is not legal, tax or financial advice.</p>
+    </div>
+  </footer>
+</div>
+</body>
+</html>
