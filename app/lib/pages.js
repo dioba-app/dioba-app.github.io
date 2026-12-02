@@ -39,6 +39,15 @@ const STYLE = `
   .steps { margin: 0 0 var(--s-4); padding-left: 1.2rem; }
   .steps li { padding: 2px 0; }
   code { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; }
+  .tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--line); margin: 0 0 var(--s-5); overflow-x: auto; }
+  .tabs a { padding: 10px 14px; color: var(--ink-soft); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--primary); }
+  .pill { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); }
+  .pill.ok { background: #E6F1F1; border-color: #BFDCDC; } .pill.warn { background: #FFF4E0; border-color: #F0D29B; }
+  td select { min-height: 34px; }
+  td input.m { width: 11rem; text-align: left; } td input.n { width: 8rem; text-align: left; }
+  .total td { font-weight: 700; border-top: 2px solid var(--line); }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
 `;
 
@@ -51,7 +60,12 @@ function layout(title, body, opts = {}) {
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="/studio/"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app">' + body + '</main></div></body></html>';
+    '<main class="app">' + (opts.studio && opts.tab ? tabs(opts.tab) : '') + body + '</main></div></body></html>';
+}
+
+function tabs(active) {
+  return '<nav class="tabs" aria-label="Sections">' + [['revenue', 'Revenue', '/studio/'], ['team', 'Team', '/studio/team'], ['payouts', 'Payouts and statements', '/studio/payouts']]
+    .map((t) => '<a href="' + t[2] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] + '</a>').join('') + '</nav>';
 }
 
 function notice(n) {
@@ -125,10 +139,10 @@ function dashboardPage(d) {
     '<h2>Revenue received</h2><p class="muted">Steam\'s net sales less Steam\'s cut, times the exchange rate, plus other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.</p>' +
     (revenue.length ? '<div class="wrap"><table><tr><th>Month</th><th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th><th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>' + revRows + '</table></div>'
       : '<p class="panel muted">No revenue yet. Connect Steam and sync, and your months appear here.</p>') +
-    '<p class="muted" style="margin-top:var(--s-6)">Next in the beta: your team, payouts and statements.</p>' +
+    '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="/studio/team">Team</a> page; their payouts follow from this revenue.</p>' +
     '<section class="panel danger" style="margin-top:var(--s-6)"><h2>Delete everything</h2><p class="muted">Deletes your account, your Steam key and all sales and settings from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
     '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></section>',
-  { studio, csrf });
+  { studio, csrf, tab: 'revenue' });
 }
 
 function keyForm(csrf, serverIp, replacing) {
@@ -140,4 +154,4 @@ function keyForm(csrf, serverIp, replacing) {
     '<button class="btn btn-primary btn-sm" type="submit">' + (replacing ? 'Replace key' : 'Connect Steam') + '</button></form>';
 }
 
-module.exports = { layout, loginPage, checkEmailPage, confirmLoginPage, messagePage, dashboardPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, loginPage, checkEmailPage, confirmLoginPage, messagePage, dashboardPage, esc };

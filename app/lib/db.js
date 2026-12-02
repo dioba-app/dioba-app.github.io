@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS studio_settings (
   steam_cut_pct REAL NOT NULL DEFAULT 30,
   usd_rate REAL NOT NULL DEFAULT 1,          -- USD to the studio's currency, unless a month has its own
   start_month TEXT NOT NULL DEFAULT '',      -- YYYY-MM; sales before it are left out
-  apps TEXT NOT NULL DEFAULT ''              -- Steam app IDs to include; empty = all
+  apps TEXT NOT NULL DEFAULT '',             -- Steam app IDs to include; empty = all
+  advance_cents INTEGER NOT NULL DEFAULT 0,  -- amount the studio recoups first, in its currency
+  recoup_flat INTEGER NOT NULL DEFAULT 0     -- 1 = one-time flat fees are recouped too
 );
 CREATE TABLE IF NOT EXISTS revenue_months (
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
@@ -93,7 +95,41 @@ CREATE TABLE IF NOT EXISTS revenue_months (
   override_cents INTEGER,                    -- what actually reached the bank; NULL = calculated
   PRIMARY KEY (studio_id, month)
 );
+CREATE TABLE IF NOT EXISTS team_members (
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  share_pct REAL NOT NULL DEFAULT 0,
+  starts TEXT NOT NULL DEFAULT 'first' CHECK (starts IN ('first', 'after')),  -- of all revenue, or after recoupment
+  cap_cents INTEGER,                         -- NULL = no cap
+  flat_cents INTEGER,                        -- NULL = no flat pay
+  flat_when TEXT NOT NULL DEFAULT 'once' CHECK (flat_when IN ('once', 'monthly')),
+  link_hash TEXT UNIQUE,                     -- sha256 of the private statements link token
+  link_enc TEXT,                             -- the same token, encrypted, so the studio can copy the link
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS team_by_studio ON team_members (studio_id);
+CREATE TABLE IF NOT EXISTS statements (
+  member_id INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,                       -- YYYY-MM
+  total_cents INTEGER NOT NULL,
+  detail TEXT NOT NULL,                      -- JSON: the numbers exactly as sent
+  sent_at TEXT NOT NULL,
+  sent_to TEXT NOT NULL,
+  paid_at TEXT,                              -- YYYY-MM-DD; NULL = not paid yet
+  paid_method TEXT,
+  PRIMARY KEY (member_id, month)
+);
 `;
+
+// Columns added after the first release: added to databases that were created before them
+const ADDED_COLUMNS = [
+  ['studio_settings', 'advance_cents', 'INTEGER NOT NULL DEFAULT 0'],
+  ['studio_settings', 'recoup_flat', 'INTEGER NOT NULL DEFAULT 0']
+];
 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -102,6 +138,9 @@ function open(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  for (const [table, col, type] of ADDED_COLUMNS) {
+    if (!db.prepare('PRAGMA table_info(' + table + ')').all().some((c) => c.name === col)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + col + ' ' + type);
+  }
   return db;
 }
 

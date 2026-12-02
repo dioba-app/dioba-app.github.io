@@ -2,7 +2,8 @@
 
 The Dioba Sync web app from the plan, at **https://dioba.app/studio/**. Studios log in with an emailed link (no
 passwords), connect Steam, and see their monthly revenue. Every morning a timer downloads new and changed Steam sales.
-Next: the team, payouts and statements with private links for collaborators.
+They add the people they pay, see everyone's payouts, review and send monthly statements, and mark them paid.
+Each collaborator gets a private link to their own statements.
 
 Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node 22.13 or newer).
 
@@ -60,6 +61,19 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
 3. **Invite a studio** (only invited studios can log in during the beta): `dioba-app add-studio "Studio" lead@studio.example`.
    They go to https://dioba.app/studio/, enter that email, and get a login link.
 
+## Team, payouts and statements
+
+- **Team** page: the amount to recoup first, and each person's share (of all revenue, or of revenue after
+  recoupment), cap, and flat pay (once upfront, or every month). Up to 50 people.
+- **Payouts** page: every month's payouts, worked out by `calculator/engine.js`, the free calculator's engine,
+  unchanged (the install copies it to `/opt/dioba-app/lib/engine.js`).
+- A month's page shows each person's statement. The studio ticks "I checked these amounts" and presses Send:
+  each person with an email gets their amount and a private link; replies go to the studio's email. The numbers
+  are saved exactly as sent. If they change later (a corrected Steam day, a new override), the month shows
+  "Changed since sent" and only those statements are sent again. Sent statements can be marked paid (date, method).
+- The private link (`/studio/s/...`) needs no login and shows only that person's sent statements. It's stored as a
+  hash to look it up, and encrypted so the studio can copy it. "Make a new link" stops the old one.
+
 In the web app a studio can connect Steam (the key is checked with Steam, then stored encrypted; the page shows this
 server's address for Steam's allowed list), press *Sync now*, set its currency, Steam's cut, exchange rate, first month
 and games, correct any month (other stores, the amount actually received), and delete everything.
@@ -85,6 +99,10 @@ Reference: [Steamworks IPartnerFinancialsService](https://partner.steamgames.com
 
 `node tests/app_web.test.js`: login links (once only, through a button), unknown emails, CSRF and other-site forms,
 connecting a wrong and a right key, revenue with settings and overrides, rate limits, and delete everything.
+
+`node tests/app_team.test.js`: the deal and team checks, payouts against the engine (recoupment, caps), another
+studio being unable to see or change anyone, sending (tick needed, private link, reply-to, nothing sent twice, a failed
+email retried), corrections sent again, paid and undo, new links, and deleting people and studios.
 
 `node tests/app_sync.test.js`: paging, corrected dates, resuming after a failure, partial first syncs, the key being
 encrypted at rest and bound to its studio, deleting everything, and keys never appearing in errors or logs.

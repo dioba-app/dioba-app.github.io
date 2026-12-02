@@ -27,6 +27,8 @@ install -d -m 755 /opt/dioba-app /opt/dioba-app/lib
 install -m 644 "$HERE/cli.js" /opt/dioba-app/cli.js
 install -m 644 "$HERE/server.js" /opt/dioba-app/server.js
 install -m 644 "$HERE"/lib/*.js /opt/dioba-app/lib/
+# The same calculation engine as the free calculator on dioba.app, unchanged
+install -m 644 "$HERE/../calculator/engine.js" /opt/dioba-app/lib/engine.js
 install -m 644 "$HERE/package.json" /opt/dioba-app/package.json
 install -d -o dioba-app -g dioba-app -m 750 /var/lib/dioba-app
 install -d -o root -g dioba-app -m 750 /etc/dioba-app

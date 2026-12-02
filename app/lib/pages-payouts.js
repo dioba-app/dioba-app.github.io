@@ -1,0 +1,164 @@
+'use strict';
+/* HTML for the team, payouts and statements pages, and the page a collaborator's private link opens. */
+const { layout, notice, hidden, money, monthLabel, esc } = require('./pages');
+
+const pct = (n) => (Math.round(Number(n) * 100) / 100).toString() + '%';
+const amountInput = (c) => (c == null ? '' : (c / 100).toFixed(2));
+const date = (iso) => esc(String(iso || '').slice(0, 10));
+
+function memberFields(m, cur, formId) {
+  const f = formId ? ' form="' + formId + '"' : '';
+  const v = m || { name: '', role: '', email: '', share_pct: '', starts: 'first', cap_cents: null, flat_cents: null, flat_when: 'once' };
+  return '<div class="row">' +
+    '<label class="f">Name<input' + f + ' class="input" name="name" value="' + esc(v.name) + '" required maxlength="80" style="width:11rem"></label>' +
+    '<label class="f">Role<input' + f + ' class="input" name="role" value="' + esc(v.role) + '" maxlength="80" placeholder="e.g. Composer" style="width:11rem"></label>' +
+    '<label class="f">Email (for statements)<input' + f + ' class="input" type="email" name="email" value="' + esc(v.email) + '" maxlength="254" style="width:15rem"></label></div>' +
+    '<div class="row" style="margin-top:var(--s-3)">' +
+    '<label class="f">Share %<input' + f + ' class="input" name="share_pct" inputmode="decimal" value="' + esc(v.share_pct === '' ? '' : v.share_pct) + '" placeholder="0" style="width:5.5rem"></label>' +
+    '<label class="f">Share of<select' + f + ' class="input" name="starts"><option value="first"' + (v.starts === 'first' ? ' selected' : '') + '>All revenue received</option>' +
+    '<option value="after"' + (v.starts === 'after' ? ' selected' : '') + '>Revenue after recoupment</option></select></label>' +
+    '<label class="f">Cap (' + esc(cur) + ', empty = none)<input' + f + ' class="input" name="cap" inputmode="decimal" value="' + amountInput(v.cap_cents) + '" style="width:8rem"></label>' +
+    '<label class="f">Flat pay (' + esc(cur) + ')<input' + f + ' class="input" name="flat" inputmode="decimal" value="' + amountInput(v.flat_cents) + '" placeholder="0.00" style="width:8rem"></label>' +
+    '<label class="f">Flat pay is paid<select' + f + ' class="input" name="flat_when"><option value="once"' + (v.flat_when === 'once' ? ' selected' : '') + '>Once, upfront</option>' +
+    '<option value="monthly"' + (v.flat_when === 'monthly' ? ' selected' : '') + '>Every month</option></select></label></div>';
+}
+
+function teamPage(d) {
+  const { studio, csrf, members, settings: s, links } = d;
+  const cur = s.currency;
+  const total = members.reduce((a, m) => a + Number(m.share_pct), 0);
+  const people = members.map((m) => {
+    const fid = 'p' + m.id;
+    const link = links[m.id];
+    return '<section class="panel" style="margin-bottom:var(--s-4)">' +
+      '<form id="' + fid + '" method="post" action="/studio/team/' + m.id + '">' + hidden(csrf) + '</form>' +
+      memberFields(m, cur, fid) +
+      '<div class="row" style="margin-top:var(--s-4);align-items:center">' +
+      '<button form="' + fid + '" class="btn btn-primary btn-sm" type="submit">Save</button>' +
+      '<details><summary class="muted" style="cursor:pointer;padding:8px 0">Private statements link</summary>' +
+      (link ? '<p class="muted" style="margin:var(--s-2) 0">Only ' + esc(m.name) + ' should have this link. It shows their sent statements and nothing else.</p>' +
+        '<input class="input" readonly value="' + esc(link) + '" style="width:100%;max-width:36rem" aria-label="Private link for ' + esc(m.name) + '">' +
+        '<form method="post" action="/studio/team/' + m.id + '/link" style="margin-top:var(--s-2)">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Make a new link (the old one stops working)</button></form>'
+        : '<p class="muted" style="margin:var(--s-2) 0">Dioba makes the link when you first send ' + esc(m.name) + ' a statement.</p>' +
+        '<form method="post" action="/studio/team/' + m.id + '/link">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Make the link now</button></form>') +
+      '</details>' +
+      '<details><summary class="muted" style="cursor:pointer;padding:8px 0">Remove</summary>' +
+      '<form method="post" action="/studio/team/' + m.id + '/delete" style="margin-top:var(--s-2)">' + hidden(csrf) +
+      '<p class="muted" style="margin:0 0 var(--s-2)">Removes ' + esc(m.name) + ', their sent statements and their link. This can\'t be undone.</p>' +
+      '<button class="btn btn-danger btn-sm" type="submit">Remove ' + esc(m.name) + '</button></form></details></div></section>';
+  }).join('');
+
+  return layout('Team', '<h1 class="h1">Team</h1><p class="muted">The people you pay from this game\'s revenue, and the deal they have.</p>' + notice(d.notice) +
+    '<section class="panel" style="margin:var(--s-5) 0"><h2>The deal</h2><form method="post" action="/studio/deal">' + hidden(csrf) +
+    '<div class="row"><label class="f">Amount to recoup first (' + esc(cur) + ')<input class="input" name="advance" inputmode="decimal" value="' + amountInput(s.advance_cents) + '" placeholder="0.00" style="width:10rem"></label>' +
+    '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" name="recoup_flat" value="1"' + (s.recoup_flat ? ' checked' : '') + '> Recoup one-time flat fees too</label>' +
+    '<button class="btn btn-sm" type="submit">Save</button></div>' +
+    '<p class="muted" style="margin:var(--s-3) 0 0">Revenue first pays back this amount (e.g. your own investment or an advance). People whose share is of "revenue after recoupment" get paid only once it\'s repaid.</p></form></section>' +
+    '<h2>People <span class="muted" style="font-weight:400">· shares add up to ' + pct(total) + '</span></h2>' +
+    (total > 100 + 1e-9 ? '<p class="notice err">The shares add up to more than 100%. Check them before you send statements.</p>' : '') +
+    (people || '<p class="panel muted">No one yet. Add the first person below.</p>') +
+    '<section class="panel" style="margin-top:var(--s-5)"><h2>Add a person</h2><form method="post" action="/studio/team/add">' + hidden(csrf) + memberFields(null, cur) +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary btn-sm" type="submit">Add person</button></p></form></section>',
+  { studio, csrf, tab: 'team' });
+}
+
+function statusPill(sent, changed) {
+  if (!sent) return '<span class="pill">Draft</span>';
+  if (changed) return '<span class="pill warn">Changed since sent</span>';
+  return sent.paid_at ? '<span class="pill ok">Paid ' + date(sent.paid_at) + '</span>' : '<span class="pill ok">Sent ' + date(sent.sent_at) + '</span>';
+}
+
+function payoutsPage(d) {
+  const { studio, csrf, calc: c, sent } = d;
+  const cur = c.settings.currency;
+  let body = '<h1 class="h1">Payouts and statements</h1><p class="muted">Calculated from the revenue on the Revenue page and the deal on the Team page, with the same rules as the free calculator.</p>' + notice(d.notice);
+  if (!c.members.length) return layout('Payouts', body + '<p class="panel muted" style="margin-top:var(--s-5)">Add the people you pay on the <a href="/studio/team">Team</a> page first.</p>', { studio, csrf, tab: 'payouts' });
+  if (!c.months.length) return layout('Payouts', body + '<p class="panel muted" style="margin-top:var(--s-5)">No revenue yet. Connect Steam on the <a href="/studio/">Revenue</a> page, or type a month\'s amount there.</p>', { studio, csrf, tab: 'payouts' });
+
+  const r = c.result;
+  const head = '<tr><th>Month</th><th>Revenue</th><th>Recouped</th><th>Left to recoup</th>' + c.members.map((m) => '<th>' + esc(m.name) + '</th>').join('') + '<th>Studio keeps</th><th>Statements</th></tr>';
+  const rows = c.months.map((mr, i) => {
+    const m = r.months[i];
+    let sentN = 0, changedN = 0, paidN = 0;
+    c.members.forEach((who, j) => {
+      const s = sent[who.id + '|' + mr.month];
+      if (s) { sentN++; if (s.total_cents !== Math.round(m.payouts[j].total * 100)) changedN++; if (s.paid_at) paidN++; }
+    });
+    const state = changedN ? '<span class="pill warn">' + changedN + ' changed</span>' : sentN ? '<span class="pill ok">' + sentN + ' sent' + (paidN ? ', ' + paidN + ' paid' : '') + '</span>' : '<span class="pill">Draft</span>';
+    return '<tr><td class="b">' + monthLabel(mr.month) + '</td><td>' + money(Math.round(m.revenue * 100), cur) + '</td><td>' + money(Math.round(m.recouped * 100), cur) + '</td><td>' + money(Math.round(m.leftToRecoup * 100), cur) + '</td>' +
+      m.payouts.map((p) => '<td>' + money(Math.round(p.total * 100), cur) + '</td>').join('') + '<td>' + money(Math.round(m.studio * 100), cur) + '</td>' +
+      '<td>' + state + ' <a href="/studio/payouts/' + mr.month + '">' + (sentN && !changedN ? 'Open' : 'Review and send') + '</a></td></tr>';
+  }).reverse().join('');
+  const totals = '<tr class="total"><td>Total</td><td>' + money(Math.round(r.totals.revenue * 100), cur) + '</td><td></td><td></td>' +
+    r.totals.allPerPerson.map((x) => '<td>' + money(Math.round(x * 100), cur) + '</td>').join('') + '<td>' + money(Math.round(r.totals.studio * 100), cur) + '</td><td></td></tr>';
+  const upfront = r.upfrontTotal ? '<p class="muted">One-time flat fees paid upfront: ' + c.members.map((m, j) => r.upfront[j] ? esc(m.name) + ' ' + money(Math.round(r.upfront[j] * 100), cur) : '').filter(Boolean).join(', ') + '. They\'re included in the totals.</p>' : '';
+  body += (r.totals.overAllocated ? '<p class="notice err">The shares add up to more than 100%. Check the Team page before you send statements.</p>' : '') + upfront +
+    '<div class="wrap" style="margin-top:var(--s-4)"><table>' + head + rows + totals + '</table></div>';
+  return layout('Payouts', body, { studio, csrf, tab: 'payouts' });
+}
+
+function monthPage(d) {
+  const { studio, csrf, view: v, today } = d;
+  const cur = v.calc.settings.currency;
+  const m = v.row;
+  const toSend = v.people.filter((p) => (!p.sent || p.changed) && p.member.email && !(!p.sent && p.statement.total === 0 && !p.member.share_pct));
+  const noEmail = v.people.filter((p) => (!p.sent || p.changed) && !p.member.email);
+  const rows = v.people.map((p) => {
+    const st = p.statement, who = p.member;
+    const paidForm = p.sent && !p.changed
+      ? (p.sent.paid_at
+        ? '<form method="post" action="/studio/payouts/' + v.month + '/paid/' + who.id + '" class="row" style="justify-content:flex-end">' + hidden(csrf) + '<input type="hidden" name="undo" value="1"><span class="muted">' + (p.sent.paid_method ? esc(p.sent.paid_method) : 'Paid') + '</span><button class="btn btn-sm" type="submit">Undo</button></form>'
+        : '<form method="post" action="/studio/payouts/' + v.month + '/paid/' + who.id + '" class="row" style="justify-content:flex-end;flex-wrap:nowrap">' + hidden(csrf) +
+          '<input class="input n" name="method" placeholder="e.g. Bank transfer" maxlength="60" aria-label="How ' + esc(who.name) + ' was paid">' +
+          '<input class="input" type="date" name="paid_at" value="' + esc(today) + '" style="width:10rem" aria-label="Date paid">' +
+          '<button class="btn btn-sm" type="submit">Mark paid</button></form>')
+      : '<span class="muted">' + (p.changed ? 'Send again first' : 'Send first') + '</span>';
+    return '<tr><td class="b">' + esc(who.name) + '<div class="muted" style="font-weight:400">' + (who.email ? esc(who.email) : 'No email') + '</div></td>' +
+      '<td>' + pct(st.sharePct) + ' of ' + money(st.base, cur) + '</td><td>' + money(st.share, cur) + '</td><td>' + (st.flat ? money(st.flat, cur) : '—') + '</td>' +
+      '<td class="b">' + money(st.total, cur) + (p.changed ? '<div class="muted" style="font-weight:400">Sent: ' + money(p.sent.total_cents, cur) + '</div>' : '') + '</td>' +
+      '<td>' + statusPill(p.sent, p.changed) + '</td><td>' + paidForm + '</td></tr>';
+  }).join('');
+
+  const sendBox = toSend.length
+    ? '<section class="panel" style="margin-top:var(--s-5)"><h2>Send statements</h2>' +
+      '<p>Each person below gets an email with their amount for ' + monthLabel(v.month) + ' and their private link. Replies go to ' + esc(studio.email) + '.</p>' +
+      '<ul class="steps">' + toSend.map((p) => '<li>' + esc(p.member.name) + ', ' + esc(p.member.email) + ': <b>' + money(p.statement.total, cur) + '</b>' + (p.changed ? ' (corrected)' : '') + '</li>').join('') + '</ul>' +
+      '<form method="post" action="/studio/payouts/' + v.month + '/send">' + hidden(csrf) +
+      '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:400;margin-bottom:var(--s-3)"><input type="checkbox" name="confirm" value="1" required> I checked these amounts</label>' +
+      '<button class="btn btn-primary" type="submit">Send ' + toSend.length + ' statement' + (toSend.length === 1 ? '' : 's') + '</button></form></section>'
+    : '<p class="notice">' + (v.people.some((p) => p.sent) ? 'Every statement for this month is sent.' : 'There is nothing to send for this month.') + '</p>';
+
+  return layout(monthLabel(v.month), '<p class="muted"><a href="/studio/payouts">Payouts</a> / ' + monthLabel(v.month) + '</p>' +
+    '<h1 class="h1">' + monthLabel(v.month) + '</h1>' + notice(d.notice) +
+    '<p class="muted">Revenue ' + money(Math.round(m.revenue * 100), cur) + ' · recouped ' + money(Math.round(m.recouped * 100), cur) +
+    ' · left to recoup ' + money(Math.round(m.leftToRecoup * 100), cur) + ' · after recoupment ' + money(Math.round(m.available * 100), cur) + '</p>' +
+    '<div class="wrap" style="margin-top:var(--s-4)"><table><tr><th>Person</th><th>Share</th><th>Rev share</th><th>Flat pay</th><th>Total</th><th>Statement</th><th>Paid</th></tr>' + rows + '</table></div>' +
+    (noEmail.length ? '<p class="muted" style="margin-top:var(--s-3)">No email for ' + noEmail.map((p) => esc(p.member.name)).join(', ') + ', so no statement can be sent. Add it on the <a href="/studio/team">Team</a> page.</p>' : '') +
+    sendBox, { studio, csrf, tab: 'payouts' });
+}
+
+function collaboratorPage(d) {
+  const { studio, member, statements } = d;
+  const cards = statements.map((s) => {
+    const x = s.detail, cur = x.currency;
+    return '<section class="panel" style="margin-bottom:var(--s-4)"><div class="row" style="justify-content:space-between;align-items:baseline">' +
+      '<h2 style="margin:0">' + monthLabel(s.month) + '</h2><span class="b" style="font-size:1.3rem">' + money(x.total, cur) + '</span></div>' +
+      '<div class="wrap" style="margin-top:var(--s-3)"><table>' +
+      '<tr><td>Revenue the studio received</td><td>' + money(x.revenue, cur) + '</td></tr>' +
+      (x.recouped ? '<tr><td>Recouped first</td><td>' + money(x.recouped, cur) + '</td></tr>' : '') +
+      (x.leftToRecoup ? '<tr><td>Still to recoup after this month</td><td>' + money(x.leftToRecoup, cur) + '</td></tr>' : '') +
+      '<tr><td>Your share: ' + pct(x.sharePct) + ' of ' + (x.starts === 'after' ? 'revenue after recoupment' : 'all revenue received') + ' (' + money(x.base, cur) + ')</td><td>' + money(x.share, cur) + '</td></tr>' +
+      (x.flat ? '<tr><td>Flat pay</td><td>' + money(x.flat, cur) + '</td></tr>' : '') +
+      '<tr class="total"><td>Total for ' + monthLabel(s.month) + '</td><td>' + money(x.total, cur) + '</td></tr>' +
+      '<tr><td>Paid to you so far, this month included</td><td>' + money(x.paidSoFar, cur) + '</td></tr>' +
+      (x.cap != null ? '<tr><td>Left before your cap of ' + money(x.cap, cur) + '</td><td>' + money(x.capLeft || 0, cur) + '</td></tr>' : '') +
+      (x.upfront ? '<tr><td>One-time fee paid upfront (not in this month\'s total)</td><td>' + money(x.upfront, cur) + '</td></tr>' : '') +
+      '</table></div><p class="muted" style="margin:var(--s-3) 0 0">Sent ' + date(s.sent_at) + (s.paid_at ? ' · <b>paid ' + date(s.paid_at) + '</b>' + (s.paid_method ? ' (' + esc(s.paid_method) + ')' : '') : ' · not marked paid yet') + '</p></section>';
+  }).join('');
+  return layout('Your statements', '<p class="muted">' + esc(studio.name) + '</p><h1 class="h1">Statements for ' + esc(member.name) + '</h1>' +
+    '<p class="muted" style="margin-bottom:var(--s-5)">Your revenue-share statements from ' + esc(studio.name) + '. This page is private to you: don\'t share the link. Questions about the numbers: <a href="mailto:' + esc(studio.email) + '">' + esc(studio.email) + '</a>.</p>' +
+    (cards || '<p class="panel muted">No statements yet.</p>') +
+    '<p class="muted" style="margin-top:var(--s-6)">Calculated with <a href="/">Dioba</a>. Statements are the studio\'s record of what it owes you, not financial advice.</p>');
+}
+
+module.exports = { teamPage, payoutsPage, monthPage, collaboratorPage };

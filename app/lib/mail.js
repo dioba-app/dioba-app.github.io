@@ -15,7 +15,7 @@ async function sendMail(cfg, msg, fetchImpl = globalThis.fetch) {
   const res = await fetchImpl('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + cfg.resendKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: cfg.mailFrom, to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text, reply_to: cfg.replyTo || undefined })
+    body: JSON.stringify({ from: cfg.mailFrom, to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text, reply_to: msg.replyTo || cfg.replyTo || undefined })
   });
   if (!res.ok) {
     let detail = '';

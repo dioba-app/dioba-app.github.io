@@ -19,6 +19,9 @@ const steam = require('./lib/steam');
 const { syncStudio } = require('./lib/sync');
 const { sendMail } = require('./lib/mail');
 const pages = require('./lib/pages');
+const pp = require('./lib/pages-payouts');
+const team = require('./lib/team');
+const payouts = require('./lib/payouts');
 
 const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
@@ -72,7 +75,9 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     if (!o || o === 'null') return !o;
     try { return new URL(o).host === (req.headers['x-forwarded-host'] || req.headers.host); } catch (e) { return false; }
   };
-  const flash = (res, text, error) => redirect(res, '/studio/?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
+  const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
+  const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
+  const studioOf = (sess) => db.prepare('SELECT id, name, email FROM studios WHERE id = ?').get(sess.studioId);
 
   function startSync(studioId) {
     if (syncing.has(studioId)) return false;
@@ -107,6 +112,26 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         if (p === '/studio') return sess ? dashboard(req, res, sess, url) : redirect(res, '/studio/login');
         if (p === '/studio/login') return sess ? redirect(res, '/studio/') : html(res, 200, pages.loginPage());
         if (p === '/studio/auth') return html(res, 200, pages.confirmLoginPage(url.searchParams.get('token') || ''));
+        const link = p.match(/^\/studio\/s\/([A-Za-z0-9_-]{1,100})$/);
+        if (link) {      // a collaborator\'s private statements link: no login, the link itself is the key
+          const member = team.byLink(db, link[1]);
+          if (!member) return html(res, 404, pages.messagePage('Link not found', 'This statements link doesn\'t work any more. Ask the studio for a new one.'), { 'Referrer-Policy': 'no-referrer' });
+          return html(res, 200, pp.collaboratorPage(payouts.collaboratorView(db, member)), { 'Referrer-Policy': 'no-referrer' });
+        }
+        if (!sess && /^\/studio\/(team|payouts)(\/|$)/.test(p)) return redirect(res, '/studio/login');
+        if (p === '/studio/team') {
+          const studio = studioOf(sess), members = team.list(db, sess.studioId), links = {};
+          for (const m of members) if (m.link_enc) links[m.id] = config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m);
+          return html(res, 200, pp.teamPage({ studio, csrf: sess.csrf, notice: noticeOf(url), members, settings: revenue.settings(db, sess.studioId), links }));
+        }
+        if (p === '/studio/payouts') {
+          return html(res, 200, pp.payoutsPage({ studio: studioOf(sess), csrf: sess.csrf, notice: noticeOf(url), calc: payouts.calc(db, sess.studioId), sent: payouts.sentFor(db, sess.studioId) }));
+        }
+        const pm = p.match(/^\/studio\/payouts\/(\d{4}-\d{2})$/);
+        if (pm) {
+          const view = payouts.monthView(db, sess.studioId, pm[1]);
+          if (view) return html(res, 200, pp.monthPage({ studio: studioOf(sess), csrf: sess.csrf, notice: noticeOf(url), view, today: new Date().toISOString().slice(0, 10) }));
+        }
         return html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/']));
       }
       if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
@@ -157,6 +182,40 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (p === '/studio/settings') {
         try { revenue.saveSettings(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true); }
         return flash(res, 'Settings saved.');
+      }
+      if (p === '/studio/deal') {
+        try { payouts.saveDeal(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
+        return flash(res, 'Saved.', false, '/studio/team');
+      }
+      if (p === '/studio/team/add') {
+        try { team.add(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
+        return flash(res, 'Added ' + String(f.name || '').trim().slice(0, 80) + '.', false, '/studio/team');
+      }
+      const tm = p.match(/^\/studio\/team\/(\d+)(\/link|\/delete)?$/);
+      if (tm) {
+        const member = team.get(db, sess.studioId, tm[1]);
+        if (!member) return flash(res, 'That person isn\'t on your team.', true, '/studio/team');
+        if (tm[2] === '/delete') { team.remove(db, sess.studioId, member.id); return flash(res, 'Removed ' + member.name + '.', false, '/studio/team'); }
+        if (tm[2] === '/link') { team.newLink(db, secret, member); return flash(res, 'New private link made for ' + member.name + '. Open "Private statements link" to copy it.', false, '/studio/team'); }
+        try { team.update(db, sess.studioId, member.id, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
+        return flash(res, 'Saved ' + String(f.name || '').trim().slice(0, 80) + '.', false, '/studio/team');
+      }
+      const sm = p.match(/^\/studio\/payouts\/(\d{4}-\d{2})\/(send|paid\/(\d+))$/);
+      if (sm) {
+        const back = '/studio/payouts/' + sm[1];
+        if (sm[2] === 'send') {
+          if (!f.confirm) return flash(res, 'Tick "I checked these amounts" first.', true, back);
+          let r;
+          try { r = await payouts.sendMonth(db, secret, sess.studioId, sm[1], { baseUrl: config.baseUrl, send, studio: studioOf(sess) }); }
+          catch (e) { return flash(res, e.message, true, back); }
+          const parts = [];
+          if (r.sent.length) parts.push('Sent to ' + r.sent.join(', ') + '.');
+          if (r.failed.length) parts.push('Couldn\'t email ' + r.failed.join(', ') + '; try again in a minute.');
+          if (r.skipped.length) parts.push('No email for ' + r.skipped.join(', ') + '.');
+          return flash(res, parts.join(' ') || 'Nothing new to send.', !!r.failed.length || !r.sent.length, back);
+        }
+        try { payouts.markPaid(db, sess.studioId, sm[3], sm[1], f); } catch (e) { return flash(res, e.message, true, back); }
+        return flash(res, f.undo ? 'Marked not paid.' : 'Marked paid.', false, back);
       }
       const m = p.match(/^\/studio\/revenue\/(\d{4}-\d{2})$/);
       if (m) {
