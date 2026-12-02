@@ -11,8 +11,10 @@ Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node
 |---|---|
 | Code | `/opt/dioba-app` |
 | Database | `/var/lib/dioba-app/dioba-app.db` (only the `dioba-app` user can read it) |
-| Encryption key | `/etc/dioba-app/secret.key` (root and `dioba-app` only). **Back it up**: without it, saved Steam keys can't be read |
+| Encryption key | `/etc/dioba-app/secret.key` (root and `dioba-app` only). It's inside every backup |
+| Backup key | `/etc/dioba-app/backup.key` (root only). **Keep a copy away from the server**: without it, backups can't be read |
 | Daily run | `dioba-sync.timer`, every morning around 06:15 server time |
+| Nightly backup | `dioba-backup.timer`, around 03:30 server time; settings in `/etc/dioba-app/backup.env`; command `dioba-backup` |
 | Web app | `dioba-studio` service on 127.0.0.1:8790, behind nginx at `/studio/` |
 | Settings | `/etc/dioba-app/app.env` (Resend key, sender, server address) |
 | Command | `dioba-app` (as root) |
@@ -83,6 +85,49 @@ tokens and sessions are stored only as hashes; cookies are `HttpOnly`, `Secure`,
 CSRF token and must come from dioba.app; login requests are rate limited; unknown emails get the same answer as
 known ones.
 
+## Backups
+
+Every night `dioba-backup run`:
+
+1. Takes a consistent copy of both databases while the apps keep running: Dioba Sync's
+   (`/var/lib/dioba-app/dioba-app.db`) and the sign-ups and licences (`/var/lib/dioba-api/dioba.db`).
+   It adds `secret.key`, so saved Steam keys can be read after a restore.
+2. Compresses it and encrypts it with AES-256-GCM using the backup key, and keeps the last 3 on this server in
+   `/var/backups/dioba`.
+3. Uploads it to off-server storage, downloads it again, and test-restores it: decrypts it and runs SQLite's
+   integrity check on each database. This is the test restore the plan asks for, every night instead of monthly.
+4. Deletes backups in storage older than 30 days (`BACKUP_KEEP_DAYS`), always keeping the newest 7.
+
+If any step fails, the job fails: `systemctl status dioba-backup` and `journalctl -u dioba-backup -n 50` show why.
+Until storage is set up it fails every night on purpose, because the backup is then only on this server.
+
+### Set it up (once)
+
+1. **Save the backup key somewhere safe**, e.g. in your password manager: `cat /etc/dioba-app/backup.key`.
+   Without it, no backup can be read, so it must not live only on this server.
+2. **Create a bucket** with any S3-compatible storage, ideally at a different company from Contabo so one outage
+   can't take both (Backblaze B2 costs about $6 per TB a month; a few MB of Dioba data is effectively free).
+   Create an application key that can only read and write that bucket.
+3. `nano /etc/dioba-app/backup.env` and fill in `S3_ENDPOINT` (e.g. `https://s3.eu-central-003.backblazeb2.com`),
+   `S3_REGION` (e.g. `eu-central-003`), `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY`.
+4. Run `dioba-backup run` and check that it ends with "test-restored". `dioba-backup list` shows what's stored.
+
+### Restore
+
+```
+dioba-backup restore latest /root/restore
+systemctl stop dioba-studio dioba-api
+cp /root/restore/dioba-app.db /var/lib/dioba-app/dioba-app.db && chown dioba-app:dioba-app /var/lib/dioba-app/dioba-app.db
+cp /root/restore/dioba-api.db /var/lib/dioba-api/dioba.db && chown dioba-api:dioba-api /var/lib/dioba-api/dioba.db
+rm -f /var/lib/dioba-app/dioba-app.db-wal /var/lib/dioba-app/dioba-app.db-shm /var/lib/dioba-api/dioba.db-wal /var/lib/dioba-api/dioba.db-shm
+systemctl start dioba-studio dioba-api
+```
+
+On a new server, install first (`dioba-update-site`, `sh /var/www/dioba/app/install-app.sh`, the API's install),
+put the saved backup key in `/etc/dioba-app/backup.key` and the storage settings in `backup.env`, then restore as
+above and also copy `/root/restore/secret.key` to `/etc/dioba-app/secret.key`. Any backup can be checked without
+restoring it with `dioba-backup verify latest`.
+
 ## How the sync works
 
 1. If nothing is queued, ask Steam (`GetChangedDatesForPartner`) which dates changed since the saved highwatermark,
@@ -103,6 +148,12 @@ connecting a wrong and a right key, revenue with settings and overrides, rate li
 `node tests/app_team.test.js`: the deal and team checks, payouts against the engine (recoupment, caps), another
 studio being unable to see or change anyone, sending (tick needed, private link, reply-to, nothing sent twice, a failed
 email retried), corrections sent again, paid and undo, new links, and deleting people and studios.
+
+`node tests/backup.test.js`: both databases and the secret key in each backup, nothing readable without the key,
+a wrong key or a changed byte refused, changes still in SQLite's write-ahead log included, upload with signed
+requests against a fake S3 server, download and test restore, keeping 3 local copies, deleting old backups but never
+the newest 7, a wrong storage secret, and restoring into an empty folder only. The request signing is also checked
+against the example in AWS's Signature Version 4 documentation.
 
 `node tests/app_sync.test.js`: paging, corrected dates, resuming after a failure, partial first syncs, the key being
 encrypted at rest and bound to its studio, deleting everything, and keys never appearing in errors or logs.

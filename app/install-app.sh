@@ -25,6 +25,7 @@ fi
 
 install -d -m 755 /opt/dioba-app /opt/dioba-app/lib
 install -m 644 "$HERE/cli.js" /opt/dioba-app/cli.js
+install -m 644 "$HERE/backup.js" /opt/dioba-app/backup.js
 install -m 644 "$HERE/server.js" /opt/dioba-app/server.js
 install -m 644 "$HERE"/lib/*.js /opt/dioba-app/lib/
 # The same calculation engine as the free calculator on dioba.app, unchanged
@@ -55,6 +56,43 @@ fi
 chown root:dioba-app /etc/dioba-app/app.env
 chmod 640 /etc/dioba-app/app.env
 
+# Backups: the key that encrypts them (created once; never overwritten) and the settings for off-server storage
+install -d -o root -g root -m 700 /var/backups/dioba
+if [ ! -f /etc/dioba-app/backup.key ]; then
+  umask 077
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex") + "\n")' > /etc/dioba-app/backup.key
+  echo "Created /etc/dioba-app/backup.key. Copy it somewhere safe away from this server (a password manager): without it, backups can't be read."
+fi
+chown root:root /etc/dioba-app/backup.key
+chmod 600 /etc/dioba-app/backup.key
+if [ ! -f /etc/dioba-app/backup.env ]; then
+  cat > /etc/dioba-app/backup.env <<'ENV'
+# Dioba backups. Off-server storage: any S3-compatible bucket (Contabo Object Storage, Backblaze B2, Cloudflare R2, AWS S3).
+# After editing, test with: dioba-backup run
+S3_ENDPOINT=
+S3_REGION=us-east-1
+S3_BUCKET=
+S3_ACCESS_KEY=
+S3_SECRET_KEY=
+S3_PREFIX=dioba/
+BACKUP_KEEP_DAYS=30
+BACKUP_KEY_FILE=/etc/dioba-app/backup.key
+BACKUP_DIR=/var/backups/dioba
+DIOBA_APP_DB=/var/lib/dioba-app/dioba-app.db
+DIOBA_API_DB=/var/lib/dioba-api/dioba.db
+DIOBA_APP_SECRET_FILE=/etc/dioba-app/secret.key
+ENV
+  echo "Created /etc/dioba-app/backup.env: add your storage bucket there."
+fi
+chown root:root /etc/dioba-app/backup.env
+chmod 600 /etc/dioba-app/backup.env
+cat > /usr/local/bin/dioba-backup <<'SH'
+#!/bin/sh
+set -a; . /etc/dioba-app/backup.env; set +a
+exec node --disable-warning=ExperimentalWarning /opt/dioba-app/backup.js "$@"
+SH
+chmod 700 /usr/local/bin/dioba-backup
+
 # A command for root: runs the tool as the dioba-app user with the right paths
 cat > /usr/local/bin/dioba-app <<'SH'
 #!/bin/sh
@@ -66,14 +104,17 @@ chmod 755 /usr/local/bin/dioba-app
 install -m 644 "$HERE/dioba-sync.service" /etc/systemd/system/dioba-sync.service
 install -m 644 "$HERE/dioba-sync.timer" /etc/systemd/system/dioba-sync.timer
 install -m 644 "$HERE/dioba-studio.service" /etc/systemd/system/dioba-studio.service
+install -m 644 "$HERE/dioba-backup.service" /etc/systemd/system/dioba-backup.service
+install -m 644 "$HERE/dioba-backup.timer" /etc/systemd/system/dioba-backup.timer
 systemctl daemon-reload
 systemctl enable --now dioba-sync.timer >/dev/null 2>&1
+systemctl enable --now dioba-backup.timer >/dev/null 2>&1
 systemctl enable dioba-studio >/dev/null 2>&1
 
 dioba-app init >/dev/null
 systemctl restart dioba-studio
 sleep 1
-echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer). Web app: $(systemctl is-active dioba-studio)"
+echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer). Nightly backup timer: $(systemctl is-active dioba-backup.timer). Web app: $(systemctl is-active dioba-studio)"
 if curl -fsS http://127.0.0.1:8790/studio/health >/dev/null 2>&1; then echo "The web app answers on 127.0.0.1:8790"; else echo "The web app did not answer. See: journalctl -u dioba-studio -n 50" >&2; fi
 cat <<'TXT'
 

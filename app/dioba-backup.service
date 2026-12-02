@@ -1,0 +1,21 @@
+[Unit]
+Description=Dioba: encrypted backup of the databases, uploaded off the server and test-restored
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/dioba-app/backup.env
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /opt/dioba-app/backup.js run
+TimeoutStartSec=1h
+
+# Reads the databases and keys; writes only its local backup folder (and SQLite's lock files)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/backups/dioba /var/lib/dioba-app -/var/lib/dioba-api
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
