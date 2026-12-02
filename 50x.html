@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Down for a moment | Dioba</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<meta name="theme-color" content="#1A2740">
+<link rel="stylesheet" href="/assets/tokens.css">
+<script src="/assets/site.js"></script>
+<style>
+  .nf { padding: var(--s-9) 0; max-width: 38rem; }
+  .nf .h1 { margin: 0 0 var(--s-4); }
+  .nf .lead { margin-bottom: var(--s-6); }
+  .nf ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .nf li { border-bottom: 1px solid var(--line); }
+  .nf li a { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) 0; text-decoration: none; font-weight: 600; }
+  .nf li a span { font-weight: 400; color: var(--ink-soft); }
+  .nf li a:hover span { color: var(--primary); }
+  @media (max-width: 560px) { .nf { padding: var(--s-7) 0; } .nf li a { flex-direction: column; gap: 2px; } }
+  .nf .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-6); }
+  .nf .code { font-size: var(--t-small); color: var(--ink-soft); margin: 0 0 var(--s-2); letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="/sync.html">Dioba Sync</a>
+      <a class="nav-link" href="/#pricing">Pricing</a>
+      <a class="nav-link" href="/calculator/">Calculator</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="/reserve.html">Join the beta</a>
+    </nav>
+  </header>
+
+  <main class="nf">
+    <p class="code">Server error</p>
+    <h1 class="h1">Dioba is down for a moment</h1>
+    <p class="lead">We're most likely installing an update. Try again in a minute: nothing you saved is lost, and statements are never sent twice.</p>
+    <div class="actions"><a class="btn btn-primary" href="">Try again</a><a class="btn" href="/calculator/">Use the calculator meanwhile</a></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="legal" style="border-top:none;padding-top:0">
+      <p>Can't find something? Email <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

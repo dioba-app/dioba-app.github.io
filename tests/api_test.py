@@ -129,6 +129,37 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.req('POST', '/api/signup', data=b'{not json', headers={'Content-Type': 'application/json'})[0], 400)
         self.assertEqual(self.req('POST', '/api/signup', data=b'x' * (dioba_api.MAX_BODY + 1))[0], 400)
 
+    def test_08_errors_are_branded_pages_for_people_and_json_for_the_api(self):
+        s, body, h = self.req('GET', '/no-such-page')
+        self.assertEqual(s, 404)
+        self.assertIn('text/html', h['Content-Type'])
+        self.assertIn("This page isn&#x27;t here", body)
+        self.assertIn('/assets/logo.svg', body)
+        s, body, h = self.req('POST', '/api/no-such-thing', data={'a': '1'})
+        self.assertEqual(s, 404)
+        self.assertFalse(json.loads(body)['ok'])
+        s, body, _ = self.req('POST', '/api/signup', data=b'x' * (dioba_api.MAX_BODY + 1))
+        self.assertEqual(s, 400)
+        self.assertIn('incomplete or too large', json.loads(body)['error'])
+
+    def test_09_a_crash_answers_with_a_branded_error_not_a_dropped_connection(self):
+        real = self.app.store.save_signup
+        self.app.store.save_signup = lambda s: 1 / 0
+        old_err, sys.stderr = sys.stderr, open(os.devnull, 'w')
+        try:
+            s, body, _ = self.reserve('crash@example.com')
+            self.assertEqual(s, 500)
+            self.assertIn('Something broke on our side', json.loads(body)['error'])
+            s, body, h = self.req('POST', '/api/signup', data={'kind': 'reserve', 'email': 'crash@example.com', 'studio': 'X', 'pay99': 'yes'},
+                                  headers={'Accept': 'text/html,application/xhtml+xml'})   # a browser posting the form without JavaScript
+            self.assertEqual(s, 500)
+            self.assertIn('text/html', h['Content-Type'])
+            self.assertIn('Something went wrong', body)
+        finally:
+            sys.stderr.close()
+            sys.stderr = old_err
+            self.app.store.save_signup = real
+
     # ------------------------------------------------------------ admin
 
     def test_10_admin_is_off_until_a_password_is_set(self):
@@ -136,8 +167,10 @@ class ApiTest(unittest.TestCase):
 
     def test_11_admin_login_gate_and_lockout(self):
         self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
-        s, _, h = self.req('GET', '/admin')
+        s, body, h = self.req('GET', '/admin')
         self.assertEqual(s, 401)
+        self.assertIn('Basic realm=', h['WWW-Authenticate'])
+        self.assertIn('Sign in to continue', body)
         self.assertIn('Basic', h['WWW-Authenticate'])
         self.assertEqual(self.req('GET', '/admin', auth='admin:wrong')[0], 401)
         # gate numbers: 3 studios say yes (2 rows from the same studio), 1 maybe

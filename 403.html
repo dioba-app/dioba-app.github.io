@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not allowed | Dioba</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<meta name="theme-color" content="#1A2740">
+<link rel="stylesheet" href="/assets/tokens.css">
+<script src="/assets/site.js"></script>
+<style>
+  .nf { padding: var(--s-9) 0; max-width: 38rem; }
+  .nf .h1 { margin: 0 0 var(--s-4); }
+  .nf .lead { margin-bottom: var(--s-6); }
+  .nf ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .nf li { border-bottom: 1px solid var(--line); }
+  .nf li a { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) 0; text-decoration: none; font-weight: 600; }
+  .nf li a span { font-weight: 400; color: var(--ink-soft); }
+  .nf li a:hover span { color: var(--primary); }
+  @media (max-width: 560px) { .nf { padding: var(--s-7) 0; } .nf li a { flex-direction: column; gap: 2px; } }
+  .nf .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-6); }
+  .nf .code { font-size: var(--t-small); color: var(--ink-soft); margin: 0 0 var(--s-2); letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="/sync.html">Dioba Sync</a>
+      <a class="nav-link" href="/#pricing">Pricing</a>
+      <a class="nav-link" href="/calculator/">Calculator</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="/reserve.html">Join the beta</a>
+    </nav>
+  </header>
+
+  <main class="nf">
+    <p class="code">Error 403</p>
+    <h1 class="h1">You can't open this page</h1>
+    <p class="lead">This address isn't public. If a link on dioba.app brought you here, email us and we'll fix it. These pages are open to everyone:</p>
+    <ul>
+      <li><a href="/calculator/">Rev-share calculator <span>Free, in your browser</span></a></li>
+      <li><a href="/sync.html">Dioba Sync beta <span>Steam sales to statements</span></a></li>
+      <li><a href="/">Homepage <span>How Dioba works</span></a></li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    <div class="legal" style="border-top:none;padding-top:0">
+      <p>Can't find something? Email <a data-link="email" data-show href="mailto:hello@dioba.app">hello@dioba.app</a>.</p>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

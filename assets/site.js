@@ -6,7 +6,7 @@
 var LINKS = {
   download:  '/sheet.html',     // "Get the Google Sheet" buttons: dioba.app's own form
   reserve:   '/reserve.html',   // "Reserve a founding spot" buttons: dioba.app's own form
-  sheetCopy: 'PASTE_GOOGLE_SHEET_LINK_HERE',   // the Google Sheet people get after the form, e.g. https://docs.google.com/spreadsheets/d/<id>/copy
+  sheetCopy: 'https://docs.google.com/spreadsheets/d/1TZGSvdEtvChH6zByU0w9phutg1T2ECYjJluoVdYKcaU/copy',   // the Google Sheet people get after the form (opens Google's "Make a copy")
   email:     'hello@dioba.app'
 };
 /* ===================================================================== */

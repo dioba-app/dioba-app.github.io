@@ -37,6 +37,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -530,6 +531,31 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
 
 # ---------------------------------------------------------------- HTTP
 
+ERROR_TITLES = {400: "That didn't go through", 401: 'Sign in to continue', 403: "You can't do that here",
+                404: "This page isn't here", 413: "That's too large", 429: 'Too many tries',
+                500: 'Something went wrong', 503: 'Not available right now'}
+
+
+def error_html(status, message, back='/'):
+    """A branded error page, in the same design as the site's 404.html."""
+    status = int(status)
+    title = ERROR_TITLES.get(status, 'Something went wrong')
+    buttons = '<a class="btn btn-primary" href="%s">%s</a>' % (esc(back), 'Go back' if back != '/' else 'Homepage')
+    if back != '/':
+        buttons += '<a class="btn" href="/">Homepage</a>'
+    return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>%s | Dioba</title><meta name="robots" content="noindex"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">'
+            '<link rel="stylesheet" href="/assets/tokens.css"><style>.nf{padding:var(--s-9) 0;max-width:38rem}.nf .h1{margin:0 0 var(--s-4)}'
+            '.nf .lead{margin-bottom:var(--s-6)}.nf .code{font-size:var(--t-small);color:var(--ink-soft);margin:0 0 var(--s-2);letter-spacing:.04em}'
+            '.nf .actions{display:flex;flex-wrap:wrap;gap:var(--s-3)}@media (max-width:560px){.nf{padding:var(--s-7) 0}}</style></head>'
+            '<body><div class="container"><header class="site-header"><a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a>'
+            '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">Dioba Sync</a><a class="nav-link" href="/#pricing">Pricing</a>'
+            '<a class="nav-link" href="/calculator/">Calculator</a></nav></header>'
+            '<main class="nf"><p class="code">Error %d</p><h1 class="h1">%s</h1><p class="lead">%s</p><div class="actions">%s</div></main>'
+            '<footer class="site-footer"><div class="legal" style="border-top:none;padding-top:0"><p>Need help? Email <a href="mailto:hello@dioba.app">hello@dioba.app</a>.</p></div></footer>'
+            '</div></body></html>') % (esc(title), status, esc(title), esc(message), buttons)
+
+
 class App:
     def __init__(self, store, static_dir=None, trust_proxy=True):
         self.store = store
@@ -592,22 +618,38 @@ def make_handler(app):
                 return {k: ('' if v is None else str(v)) for k, v in obj.items()}
             return {k: v[0] for k, v in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
 
-        def error_page(self, status, message, back='/'):
-            page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-                    '<title>Something went wrong | Dioba</title><link rel="stylesheet" href="/assets/tokens.css"></head><body><div class="container">'
-                    '<main style="padding:64px 0;max-width:36rem"><h1 class="h1">That didn\'t go through</h1><p class="lead" style="margin:16px 0 24px">%s</p>'
-                    '<a class="btn btn-primary" href="%s">Go back</a></main></div></body></html>') % (esc(message), esc(back))
-            self.send(status, page, 'text/html; charset=utf-8', {'Cache-Control': 'no-store'})
+        def error_page(self, status, message, back='/', headers=None):
+            self.send(status, error_html(status, message, back), 'text/html; charset=utf-8', dict({'Cache-Control': 'no-store'}, **(headers or {})))
+
+        def fail(self, status, message, back='/'):
+            """An error: JSON for scripts (the forms' JavaScript, the sheet's licence check), a branded page for browsers."""
+            browser = 'text/html' in (self.headers.get('Accept') or '')
+            if self.wants_json() or (urllib.parse.urlparse(self.path).path.startswith('/api/') and not browser):
+                return self.json(status, {'ok': False, 'error': message})
+            return self.error_page(status, message, back)
+
+        def safely(self, handler):
+            """Runs a request; if anything crashes, logs it and answers with a branded error instead of dropping the connection."""
+            try:
+                handler()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                sys.stderr.write(traceback.format_exc())
+                try:
+                    self.fail(500, 'Something broke on our side. Please try again in a minute, or email hello@dioba.app.')
+                except Exception:
+                    pass
 
         # admin auth
         def admin_ok(self):
             stored = app.store.get_setting('admin_password')
             if not stored:
-                self.send(HTTPStatus.SERVICE_UNAVAILABLE, 'Admin is off. On the server, run: python3 dioba_api.py set-password')
+                self.error_page(503, 'The admin page is off. On the server, run: python3 dioba_api.py set-password')
                 return False
             ip = self.ip()
             if app.login_fail.blocked(ip):
-                self.send(HTTPStatus.TOO_MANY_REQUESTS, 'Too many wrong passwords. Try again in 15 minutes.')
+                self.error_page(429, 'Too many wrong passwords. Try again in 15 minutes.')
                 return False
             auth = self.headers.get('Authorization') or ''
             if auth.startswith('Basic '):
@@ -618,7 +660,7 @@ def make_handler(app):
                 except Exception:
                     pass
                 app.login_fail.hit(ip)
-            self.send(HTTPStatus.UNAUTHORIZED, 'Sign in as "admin".', headers={'WWW-Authenticate': 'Basic realm="Dioba admin", charset="UTF-8"'})
+            self.error_page(401, 'Sign in with the user name "admin" and your admin password.', headers={'WWW-Authenticate': 'Basic realm="Dioba admin", charset="UTF-8"'})
             return False
 
         def admin_headers(self):
@@ -636,6 +678,12 @@ def make_handler(app):
             self.do_GET()
 
         def do_GET(self):
+            self.safely(self.get)
+
+        def do_POST(self):
+            self.safely(self.post)
+
+        def get(self):
             path = urllib.parse.urlparse(self.path).path
             if path == '/api/health':
                 return self.send(HTTPStatus.OK, 'ok')
@@ -655,9 +703,9 @@ def make_handler(app):
                                  dict(self.admin_headers(), **{'Content-Disposition': 'attachment; filename="dioba-signups.csv"'}))
             if app.static_dir:
                 return self.static(path)
-            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+            self.fail(404, 'The link may be old or mistyped.')
 
-        def do_POST(self):
+        def post(self):
             path = urllib.parse.urlparse(self.path).path
             try:
                 if path == '/api/signup':
@@ -667,8 +715,8 @@ def make_handler(app):
                 if path.startswith('/admin/'):
                     return self.admin_post(path)
             except ValueError:
-                return self.send(HTTPStatus.BAD_REQUEST, 'Bad request')
-            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+                return self.fail(400, 'That request was incomplete or too large. Please try again.')
+            self.fail(404, 'The link may be old or mistyped.')
 
         def signup(self):
             f = self.body_fields()
@@ -701,7 +749,7 @@ def make_handler(app):
                 return
             f = self.body_fields(MAX_IMPORT if path == '/admin/import' else MAX_BODY)
             if not self.same_origin() or not hmac.compare_digest(f.get('token', ''), app.form_token()):
-                return self.send(HTTPStatus.FORBIDDEN, 'The form expired. Reload the admin page and try again.')
+                return self.error_page(403, 'The form expired. Reload the admin page and try again.', '/admin')
             if path == '/admin/import':
                 kind = f.get('kind', '')
                 if kind not in KINDS:
@@ -724,7 +772,7 @@ def make_handler(app):
                 revoke = path.endswith('revoke')
                 app.store.set_licence_status(f.get('key', ''), 'revoked' if revoke else 'active')
                 return self.redirect('/admin?done=' + ('revoked' if revoke else 'restored'))
-            self.send(HTTPStatus.NOT_FOUND, 'Not found')
+            self.fail(404, 'The link may be old or mistyped.')
 
         def static(self, path):
             rel = urllib.parse.unquote(path).lstrip('/')
@@ -732,7 +780,7 @@ def make_handler(app):
                 rel += 'index.html'
             full = os.path.abspath(os.path.join(app.static_dir, rel))
             if not full.startswith(app.static_dir + os.sep) or not os.path.isfile(full):
-                return self.send(HTTPStatus.NOT_FOUND, 'Not found')
+                return self.fail(404, 'The link may be old or mistyped.')
             ctype = mimetypes.guess_type(full)[0] or 'application/octet-stream'
             if ctype.startswith('text/') or ctype in ('application/javascript', 'application/json', 'image/svg+xml'):
                 ctype += '; charset=utf-8'

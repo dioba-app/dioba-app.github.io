@@ -183,7 +183,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         return notFound(res);
       }
 
-      if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
+      if (req.method !== 'POST') return html(res, 405, pages.messagePage('Not allowed', 'That page can\'t be opened this way.', ['Go to Dioba Sync', '/studio/']), { Allow: 'GET, HEAD, POST' });
       if (!sameOrigin(req)) return html(res, 403, pages.messagePage('Not allowed', 'That form came from another site.'));
       const isUpload = !!gm && gm[2] === '/import';
       let f, upload = null;

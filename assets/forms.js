@@ -14,7 +14,8 @@
         .then(function (r) { return r.json().catch(function () { return { ok: false }; }).then(function (j) { return { r: r, j: j }; }); })
         .then(function (x) {
           if (x.j.ok) { window.location.href = form.getAttribute('data-thanks'); return; }
-          status.textContent = x.j.error || 'Something went wrong. Please try again, or email hello@dioba.app.';
+          status.textContent = x.j.error || (x.r.status >= 502 ? 'Dioba is down for a moment, most likely for an update. Please try again in a minute.'
+            : 'Something went wrong. Please try again, or email hello@dioba.app.');
           status.className = 'form-status err'; button.disabled = false;
         })
         .catch(function () {
