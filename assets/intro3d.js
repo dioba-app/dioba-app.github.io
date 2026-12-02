@@ -1,17 +1,16 @@
 /*
- * Dioba landing stage, in 3D: a glass jar holding one month's revenue tips and pours its coins
- * onto each person's plinth. Amounts come from the calculator engine, so they are exact.
+ * Dioba landing stage, in 3D: a money jar drops onto the stage, tips, and pours its coins onto
+ * each person's stand. Amounts come from the calculator engine, so they are exact.
  * Loaded by the stage controller in index.html only when the animation plays.
  *
  * run(opts) returns { freeze, teardown } or null when WebGL is not available.
  *   opts.host, opts.hud, opts.potAmount, opts.potLabel: elements in the stage
  *   opts.onDone(): called when the payout is finished, so the page can show the logo
  *
- * Look: a quiet product shot. Studio reflections, soft grounded shadows, real glass, polished gold,
- * warm ceramic plinths with a thin ring in each person's colour. One continuous pour, one slow camera push.
+ * Look: a stylised game. Toon shading with ink outlines, chunky shapes in each person's colour,
+ * squash and stretch on every landing, a cheer at the end.
  */
 import * as THREE from './vendor/three.module.min.js';
-import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 
 export function run(opts) {
   var host = opts.host, hud = opts.hud;
@@ -20,7 +19,7 @@ export function run(opts) {
   // ---------- Data ----------
   var r = window.DiobaEngine.compute(window.DiobaEngine.exampleInput());
   var m = r.months[r.months.length - 1];
-  var PERSON = [{ hex: 0x6E3D7C, css: '#6E3D7C' }, { hex: 0x22797A, css: '#22797A' }, { hex: 0xD99A2B, css: '#D99A2B' }];
+  var PERSON = [{ hex: 0x7B44B8, css: '#6E3D7C' }, { hex: 0x1FA3A0, css: '#22797A' }, { hex: 0xF2A531, css: '#D99A2B' }];
   var list = [];
   r.team.forEach(function (p, i) {
     if (p.share > 0) {
@@ -28,7 +27,7 @@ export function run(opts) {
       list.push({ name: p.name, role: p.role + ', ' + Math.round(p.share * 100) + '%', amount: m.payouts[i].amount, hex: c.hex, css: c.css });
     }
   });
-  list.push({ name: 'Studio', role: 'Keeps the rest', amount: m.studio, hex: 0x5F6C85, css: '#5F6C85' });
+  list.push({ name: 'Studio', role: 'Keeps the rest', amount: m.studio, hex: 0x5B7BD5, css: '#5F6C85' });
 
   var CHIPS = 20;
   list.forEach(function (x) {
@@ -36,7 +35,7 @@ export function run(opts) {
     var each = Math.floor(x.amount / x.n * 100) / 100;
     x.values = [];
     for (var k = 0; k < x.n; k++) x.values.push(k === x.n - 1 ? Math.round((x.amount - each * (x.n - 1)) * 100) / 100 : each);
-    x.got = 0; x.shown = 0; x.landed = 0;
+    x.got = 0; x.shown = 0; x.landed = 0; x.stack = 0; x.hitT = -9;
   });
   var queue = [], round = 0, more = true;
   while (more) {
@@ -47,148 +46,153 @@ export function run(opts) {
 
   function money(n) { return '€' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   var seed = 11; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
-  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
   function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+  function ease(t) { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function easeOut(t) { t = clamp01(t); return 1 - Math.pow(1 - t, 3); }
+  function backOut(t) { t = clamp01(t); var c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+  // A decaying wobble: 1 at the moment of impact, settling to 0
+  function spring(u, k, w) { return u < 0 ? 0 : Math.exp(-k * u) * Math.cos(w * u); }
+  function arc(u) { return u <= 0 || u >= 1 ? 0 : 4 * u * (1 - u); }
 
   // ---------- Renderer ----------
   // ?capture=1 keeps each frame readable so a frame can be saved for review (development only)
   var capture = /[?&]capture=1(&|$)/.test(location.search);
   var renderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture }); }
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture }); }
   catch (e) { return null; }
   var W = host.clientWidth || window.innerWidth, H = host.clientHeight || 500;
   var small = Math.min(W, H) < 600;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.75 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;      // keeps brand colours true
-  renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.VSMShadowMap;           // soft, grounded shadows
+  renderer.toneMapping = THREE.NoToneMapping;          // flat, saturated colour
   host.appendChild(renderer.domElement);
   if (capture) window.__diobaCanvas = renderer.domElement;
 
-  var PAPER = 0xF6F7F9;
   var scene = new THREE.Scene();
-  scene.background = new THREE.Color(PAPER);
-
-  var pmrem = new THREE.PMREMGenerator(renderer);
-  var envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.85;
-
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xe9ecf1, 0.35));
-  var key = new THREE.DirectionalLight(0xffffff, 2.0);
-  key.position.set(-4.5, 9, 6.5);
-  key.castShadow = true;
-  key.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-  var kc = key.shadow.camera; kc.left = -6; kc.right = 6; kc.top = 6; kc.bottom = -6; kc.near = 2; kc.far = 26;
-  key.shadow.radius = 9; key.shadow.blurSamples = 16; key.shadow.bias = -0.0006;
-  scene.add(key);
-  var rim = new THREE.DirectionalLight(0xfff3df, 0.9);    // warm back light: gold edges catch it
-  rim.position.set(5, 6, -8);
-  scene.add(rim);
-
-  var ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: 0x1A2740, opacity: 0.16 }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  scene.background = new THREE.Color(0xF6F7F9);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+  var sun = new THREE.DirectionalLight(0xffffff, 2.0);
+  sun.position.set(-4, 9, 6);
+  scene.add(sun);
 
   // ---------- Materials ----------
-  function canvasTex(w, h, draw, color) {
+  var INK = 0x1A2740;
+  var ramp = new THREE.DataTexture(new Uint8Array([150, 210, 255]), 3, 1, THREE.RedFormat);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.generateMipmaps = false; ramp.needsUpdate = true;
+  function toon(o) { return new THREE.MeshToonMaterial(Object.assign({ gradientMap: ramp }, o)); }
+  var inkMat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+  // Ink outline: the same shape, a little bigger, drawn inside out behind the object
+  function outline(mesh, sx, sy, sz) {
+    var o = new THREE.Mesh(mesh.geometry, inkMat);
+    o.scale.set(sx, sy === undefined ? sx : sy, sz === undefined ? sx : sz);
+    mesh.add(o); return o;
+  }
+  function canvasTex(w, h, draw) {
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     draw(c.getContext('2d'), w, h);
-    var t = new THREE.CanvasTexture(c); t.colorSpace = color === false ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+    var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   }
-  // Coin face: a raised rim and a raised € (bump only; the colour comes from the metal)
-  var coinBump = canvasTex(256, 256, function (g) {
-    g.fillStyle = '#7f7f7f'; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = '#ffffff'; g.lineWidth = 12; g.beginPath(); g.arc(128, 128, 110, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#5a5a5a'; g.lineWidth = 4; g.beginPath(); g.arc(128, 128, 97, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#ffffff'; g.font = '600 128px system-ui, -apple-system, Segoe UI, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('€', 124, 136);
-  }, false);
-  var reed = canvasTex(512, 8, function (g) {
-    for (var i = 0; i < 512; i += 4) { g.fillStyle = i % 8 ? '#606060' : '#ffffff'; g.fillRect(i, 0, 4, 8); }
-  }, false);
-  reed.wrapS = THREE.RepeatWrapping; reed.repeat.set(6, 1);
-  var gold = { color: 0xE8B84E, metalness: 1, roughness: 0.22, envMapIntensity: 1.35 };
-  var coinFace = new THREE.MeshStandardMaterial(Object.assign({ bumpMap: coinBump, bumpScale: 2.2 }, gold));
-  var coinEdge = new THREE.MeshStandardMaterial(Object.assign({ bumpMap: reed, bumpScale: 1.6 }, gold, { roughness: 0.3 }));
+  var font = 'system-ui, -apple-system, Segoe UI, sans-serif';
+
+  // Coins: thick, bright, with a stamped €
+  var coinFaceTex = canvasTex(256, 256, function (g) {
+    g.fillStyle = '#F4B223'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#FFD650'; g.beginPath(); g.arc(128, 128, 98, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#D98C0B'; g.lineWidth = 9; g.beginPath(); g.arc(128, 128, 98, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#D98C0B'; g.font = '800 132px ' + font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('€', 124, 138);
+  });
+  var coinFace = toon({ map: coinFaceTex });
+  var coinEdge = toon({ color: 0xE89A14 });
   var coinMats = [coinEdge, coinFace, coinFace];
-  var COIN_R = 0.27, COIN_H = 0.075;
-  var coinGeo = new THREE.CylinderGeometry(COIN_R, COIN_R, COIN_H, 48);
+  var COIN_R = 0.3, COIN_H = 0.11;
+  var coinGeo = new THREE.CylinderGeometry(COIN_R, COIN_R, COIN_H, 40);
+
+  // Soft round shadows on the page, like a game's blob shadows
+  var blobTex = canvasTex(128, 128, function (g) {
+    var gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(26,39,64,0.30)'); gr.addColorStop(0.6, 'rgba(26,39,64,0.16)'); gr.addColorStop(1, 'rgba(26,39,64,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  });
+  var blobGeo = new THREE.PlaneGeometry(1, 1);
+  function blob(size) {
+    var b = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
+    b.rotation.x = -Math.PI / 2; b.position.y = 0.004; b.scale.setScalar(size); b.renderOrder = -1; scene.add(b); return b;
+  }
 
   // ---------- Layout ----------
   var aspect = W / H;
   var portrait = aspect < 0.95;
-  var JAR_Z = portrait ? -0.9 : -0.7;
-  // Plinths on a shallow arc in front of the jar (a 2 x 2 arc on narrow screens)
+  var JAR_Z = portrait ? -0.9 : -0.6;
   var spots = portrait
-    ? [[-1.28, 1.25], [1.28, 1.25], [-1.34, 3.05], [1.34, 3.05]]
-    : [-62, -21, 21, 62].map(function (deg) { var a = deg * Math.PI / 180, R = 4.1; return [R * Math.sin(a), JAR_Z + R * Math.cos(a) - 0.9]; });
+    ? [[-1.32, 1.2], [1.32, 1.2], [-1.38, 3.05], [1.38, 3.05]]
+    : [-60, -20, 20, 60].map(function (deg) { var a = deg * Math.PI / 180, R = 3.75; return [R * Math.sin(a), JAR_Z + R * Math.cos(a) - 0.75]; });
 
   // ---------- Jar ----------
   var jarPivot = new THREE.Group(); jarPivot.position.set(0, 0, JAR_Z + 1.0); scene.add(jarPivot);
   var jar = new THREE.Group(); jar.position.set(0, 0, -1.0); jarPivot.add(jar);
-  var profile = [[0, 0.02], [0.86, 0.02], [0.98, 0.1], [1.02, 0.32], [1.02, 2.2], [0.94, 2.5], [0.76, 2.66], [0.73, 2.78], [0.77, 2.82], [0.77, 2.9]]
+  var profile = [[0, 0.02], [0.88, 0.02], [1.0, 0.12], [1.05, 0.36], [1.05, 2.15], [0.97, 2.47], [0.78, 2.64], [0.74, 2.76], [0.74, 2.9]]
     .map(function (p) { return new THREE.Vector2(p[0], p[1]); });
-  var glass = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, metalness: 0, roughness: 0.02, transmission: 1, thickness: 0.9, ior: 1.5,
-    attenuationColor: new THREE.Color(0x4d6690), attenuationDistance: 3.2,     // ink-blue tinted glass
-    specularIntensity: 1, envMapIntensity: 1.35, side: THREE.FrontSide
-  });
-  // Glass reads as glass on a white page only if it reflects something darker: a grey studio with a few
-  // bright softboxes gives it grey edges and crisp highlights (the gold keeps the bright room)
-  var glassEnvScene = new THREE.Scene();
-  glassEnvScene.add(new THREE.Mesh(new THREE.BoxGeometry(24, 24, 24), new THREE.MeshBasicMaterial({ color: 0x5a6274, side: THREE.BackSide })));
-  [[10, 3, 0, 10, 0, 9], [3, 8, -10, 3, 3, 5], [3, 8, 10, 4, -2, 6], [8, 2, 0, 3, 10, 3]].forEach(function (pp) {
-    var pm = new THREE.Mesh(new THREE.PlaneGeometry(pp[0], pp[1]), new THREE.MeshBasicMaterial({ color: new THREE.Color(pp[5], pp[5], pp[5]), side: THREE.DoubleSide }));
-    pm.position.set(pp[2], pp[3], pp[4]); pm.lookAt(0, 0, 0); glassEnvScene.add(pm);
-  });
-  var glassEnvRT = pmrem.fromScene(glassEnvScene, 0.02);
-  glass.envMap = glassEnvRT.texture;
-  var jarMesh = new THREE.Mesh(new THREE.LatheGeometry(profile, 96), glass);
-  jarMesh.renderOrder = 2; jar.add(jarMesh);
-  // The inside wall, so looking into the opening shows tinted glass rather than a white hole
-  var innerWall = new THREE.Mesh(jarMesh.geometry, new THREE.MeshStandardMaterial({
-    color: 0x8aa0c4, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.28, side: THREE.BackSide, depthWrite: false }));
-  innerWall.scale.set(0.975, 0.995, 0.975); innerWall.renderOrder = 1; jar.add(innerWall);
-  var lipMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transmission: 0.9, thickness: 0.3, ior: 1.5, envMap: glassEnvRT.texture });
-  var lip = new THREE.Mesh(new THREE.TorusGeometry(0.77, 0.03, 16, 96), lipMat); lip.rotation.x = Math.PI / 2; lip.position.y = 2.9; jar.add(lip);
+  var jarGeo = new THREE.LatheGeometry(profile, 72);
+  // Stylised glass: clear in the middle, tinted toward the edges, an ink line on the silhouette and two highlight stripes
+  function glassMat(baseA, lines, side) {
+    return new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color(0xBFE6F2) }, ink: { value: new THREE.Color(INK) }, baseA: { value: baseA }, lines: { value: lines } },
+      vertexShader: 'varying vec3 vN; varying vec3 vV;\n' +
+        'void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 tint; uniform vec3 ink; uniform float baseA; uniform float lines; varying vec3 vN; varying vec3 vV;\n' +
+        'void main(){\n' +
+        '  vec3 n = normalize(vN); vec3 v = normalize(vV); float d = abs(dot(n, v));\n' +
+        '  vec3 c = tint; float a = baseA + 0.32 * (1.0 - d) * (1.0 - d);\n' +
+        '  float s1 = smoothstep(-0.82, -0.78, n.x) * (1.0 - smoothstep(-0.62, -0.58, n.x));\n' +
+        '  float s2 = smoothstep(-0.47, -0.45, n.x) * (1.0 - smoothstep(-0.39, -0.37, n.x));\n' +
+        '  float hl = lines * max(s1, 0.8 * s2) * smoothstep(-0.3, 0.1, n.y + 0.2) * (1.0 - smoothstep(0.55, 0.7, n.y));\n' +
+        '  c = mix(c, vec3(1.0), hl); a = max(a, 0.9 * hl);\n' +
+        '  float edge = lines * (1.0 - smoothstep(0.22, 0.3, d));\n' +
+        '  c = mix(c, ink, edge); a = mix(a, 1.0, edge);\n' +
+        '  gl_FragColor = vec4(c, a);\n' +
+        '  #include <colorspace_fragment>\n' +
+        '}',
+      transparent: true, depthWrite: false, side: side
+    });
+  }
+  var jarBack = new THREE.Mesh(jarGeo, glassMat(0.16, 0, THREE.BackSide)); jarBack.renderOrder = 1; jar.add(jarBack);
+  var jarFront = new THREE.Mesh(jarGeo, glassMat(0.2, 1, THREE.FrontSide)); jarFront.renderOrder = 2; jar.add(jarFront);
+  var lip = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.075, 16, 72), toon({ color: 0xE3F5FA }));
+  lip.rotation.x = Math.PI / 2; lip.position.y = 2.9; jar.add(lip);
+  var lipInk = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.1, 12, 72), inkMat);
+  lipInk.rotation.x = Math.PI / 2; lipInk.position.y = 2.9; jar.add(lipInk);
 
-  // Paper label with the Dioba logo
+  // Label with the Dioba logo, with an ink border
   function labelPaper(g) {
-    g.fillStyle = '#FBF9F4'; g.fillRect(0, 0, 1024, 256);
-    g.fillStyle = 'rgba(26,39,64,0.08)'; g.fillRect(0, 0, 1024, 6); g.fillRect(0, 250, 1024, 6);
+    g.fillStyle = '#FFFDF7'; g.fillRect(0, 0, 1024, 256);
+    g.fillStyle = '#1A2740'; g.fillRect(0, 0, 1024, 10); g.fillRect(0, 246, 1024, 10); g.fillRect(0, 0, 10, 256); g.fillRect(1014, 0, 10, 256);
   }
   var labelTex = canvasTex(1024, 256, function (g) {
     labelPaper(g);
     g.fillStyle = '#1A2740'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '700 92px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText('dioba', 512, 132);
+    g.font = '800 104px ' + font; g.fillText('dioba', 512, 132);
   });
   var logoImg = new Image();
   logoImg.onload = function () {
-    var g = labelTex.image.getContext('2d'), lh = 118, lw = lh * 318 / 92;
+    var g = labelTex.image.getContext('2d'), lh = 124, lw = lh * 318 / 92;
     labelPaper(g);
     g.drawImage(logoImg, 512 - lw / 2, 128 - lh / 2, lw, lh);
     labelTex.needsUpdate = true;
   };
   logoImg.src = new URL('./logo.svg', import.meta.url).href;
-  var label = new THREE.Mesh(new THREE.CylinderGeometry(1.032, 1.032, 0.74, 96, 1, true, -0.9, 1.8),
-    // transparent (at full opacity) keeps the label out of the glass's refraction pass: no mirrored copy below it
-    new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.82, transparent: true, opacity: 1 }));
-  label.position.y = 1.05; label.castShadow = true; label.renderOrder = 3; jar.add(label);
+  var label = new THREE.Mesh(new THREE.CylinderGeometry(1.062, 1.062, 0.78, 72, 1, true, -0.85, 1.7), toon({ map: labelTex }));
+  label.position.y = 1.08; label.renderOrder = 3; jar.add(label);
 
   // Coins inside the jar (an instanced pile that drains from the top as the jar pours)
   var inside = [];
-  for (var y = 0.1; y < 2.15; y += 0.07) {
+  for (var y = 0.12; y < 2.1; y += 0.1) {
     var perLayer = 4 + Math.floor(rnd() * 3);
     for (var k = 0; k < perLayer; k++) {
       var a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 0.66;
-      inside.push({ x: Math.cos(a) * d, y: y + rnd() * 0.03, z: Math.sin(a) * d, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.9, ry: rnd() * Math.PI });
+      inside.push({ x: Math.cos(a) * d, y: y + rnd() * 0.04, z: Math.sin(a) * d, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.9, ry: rnd() * Math.PI });
     }
   }
   var pile = new THREE.InstancedMesh(coinGeo, coinMats, inside.length);
-  pile.castShadow = true;
   var tmp = new THREE.Object3D();
   inside.forEach(function (it, i) {
     tmp.position.set(it.x, it.y, it.z); tmp.rotation.set(it.rx, it.ry, it.rz); tmp.updateMatrix();
@@ -201,22 +205,25 @@ export function run(opts) {
     var target = Math.round(inside.length * fraction);
     while (drained < target) { pile.setMatrixAt(inside[drained++].idx, zero); pile.instanceMatrix.needsUpdate = true; }
   }
+  var jarBlob = blob(2.9);
 
-  // ---------- Plinths ----------
-  var ceramic = new THREE.MeshPhysicalMaterial({ color: 0xF1EEE8, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 });
-  var plinthGeo = new THREE.CylinderGeometry(0.72, 0.76, 0.22, 96);
-  var ringGeo = new THREE.TorusGeometry(0.722, 0.016, 12, 128);
+  // ---------- Stands ----------
+  var STAND_TOP = 0.47;
+  var standGeo = new THREE.CylinderGeometry(0.86, 0.94, 0.42, 56);
+  var capGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.05, 56);
   list.forEach(function (x, i) {
     var g = new THREE.Group(); g.position.set(spots[i][0], 0, spots[i][1]); scene.add(g);
-    var body = new THREE.Mesh(plinthGeo, ceramic); body.position.y = 0.11; body.castShadow = body.receiveShadow = true; g.add(body);
-    var ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: x.hex, roughness: 0.35, metalness: 0.2 }));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.222; g.add(ring);
-    x.group = g; x.top = 0.22;
-    g.position.y = -0.25; g.scale.setScalar(0.9);
+    var col = new THREE.Color(x.hex);
+    var body = new THREE.Mesh(standGeo, toon({ color: col })); body.position.y = 0.21; g.add(body);
+    outline(body, 1.06, 1.12, 1.06);
+    var cap = new THREE.Mesh(capGeo, toon({ color: col.clone().lerp(new THREE.Color(0xffffff), 0.55) })); cap.position.y = 0.445; g.add(cap);
+    outline(cap, 1.035, 1.5, 1.035);
+    x.group = g; x.blob = blob(2.4); x.blob.position.x = spots[i][0]; x.blob.position.z = spots[i][1];
+    g.scale.setScalar(0.001);
   });
 
   // ---------- Name cards ----------
-  // Wide stage: one row along the bottom, each card under its plinth. Narrow stage: a 2 x 2 grid.
+  // Wide stage: one row along the bottom, each card under its stand. Narrow stage: a 2 x 2 grid.
   var labelHost = hud;
   if (portrait) { labelHost = document.createElement('div'); labelHost.className = 'hud-grid'; hud.appendChild(labelHost); }
   var hudNodes = portrait ? [labelHost] : [];
@@ -233,49 +240,82 @@ export function run(opts) {
   potLabel.textContent = 'Revenue received in August';
 
   // ---------- Timeline (seconds) ----------
-  var T_RISE = 0.2, T_TILT = 1.0, T_POUR = 1.45;
+  var T_STAND = 0.1;                    // stands pop up
+  var T_DROP = 0.35, T_LAND = 0.85;     // the jar falls in and lands
+  var T_LEAN = 1.15, T_TIP = 1.38;      // leans back, then tips forward
+  var T_POUR = 1.62;
   var launchAt = [], tl = T_POUR;
-  for (var li = 0; li < queue.length; li++) { launchAt.push(tl); tl += 0.13 - 0.05 * (li / Math.max(1, queue.length - 1)); }
+  for (var li = 0; li < queue.length; li++) { launchAt.push(tl); tl += 0.12 - 0.05 * (li / Math.max(1, queue.length - 1)); }
   var T_LAST = launchAt[launchAt.length - 1];
-  var T_DONE = T_LAST + 1.1;
-  var T_END = T_DONE + 1.2;
+  var T_UP = T_LAST + 0.15;             // jar swings back upright
+  var T_DONE = T_LAST + 1.15;           // last coin has landed
+  var T_HOP = T_DONE + 0.05;            // everyone cheers
+  var T_END = T_DONE + 1.4;
+  var TILT = 0.62;
+
+  function tiltAt(t) {
+    if (t < T_LEAN) return 0;
+    if (t < T_TIP) return -0.13 * ease((t - T_LEAN) / (T_TIP - T_LEAN));
+    if (t < T_UP) {
+      var shake = 0.022 * Math.sin((t - T_TIP) * 15) * clamp01((t - T_TIP - 0.3) / 0.15) * clamp01((T_UP - t) / 0.15);
+      return -0.13 + (TILT + 0.13) * backOut((t - T_TIP) / 0.32) + shake;
+    }
+    return TILT * spring(t - T_UP, 4.2, 8.5);
+  }
+  function jarMotion(t) {
+    var y = 0, sy = 1;
+    if (t < T_LAND) { var u = clamp01((t - T_DROP) / (T_LAND - T_DROP)); y = 6.5 * (1 - u * u); sy = 1 + 0.1 * u; }
+    else sy = 1 - 0.22 * spring(t - T_LAND, 6, 17);
+    // anticipation before tipping: a small squash
+    sy -= 0.07 * arc(clamp01((t - T_LEAN) / (T_TIP - T_LEAN + 0.1)));
+    // the cheer: crouch, jump, land
+    var h0 = T_HOP - 0.14, air = 0.5;
+    if (t >= h0 && t < T_HOP) sy -= 0.12 * Math.sin(Math.PI / 2 * (t - h0) / 0.14);
+    else if (t >= T_HOP && t < T_HOP + air) { var v = (t - T_HOP) / air; y += 0.75 * arc(v); sy = 1.08 - 0.08 * v; }
+    else if (t >= T_HOP + air) sy -= 0.16 * spring(t - T_HOP - air, 6, 17);
+    return { y: y, sy: sy };
+  }
+  function standHop(i) { return T_HOP + 0.12 + i * 0.09; }
 
   // ---------- Camera ----------
   var camera = new THREE.PerspectiveCamera(portrait ? 36 : 28, aspect, 0.1, 100);
-  var target = new THREE.Vector3(0, portrait ? 0.95 : 1.0, portrait ? 1.0 : 0.75);
-  var baseDist = 12, ELEV = portrait ? 0.5 : 0.3;
-  function cameraPose(t) {     // one slow push in, a little drift; nothing else
-    var p = ease(clamp01(t / T_END));
-    return { dist: baseDist * (1.06 - 0.06 * p), elev: ELEV + 0.02 * (1 - p), azim: 0.10 - 0.16 * p };
+  var target = new THREE.Vector3(0, portrait ? 0.95 : 1.05, portrait ? 1.0 : 0.65);
+  var baseDist = 12, ELEV = portrait ? 0.55 : 0.4;
+  function cameraPose(t) {
+    var p = ease(t / T_END);
+    var punch = 0.012 * arc(clamp01((t - T_HOP) / 0.6));    // a small push in on the cheer
+    return { dist: baseDist * (1.05 - 0.05 * p - punch), elev: ELEV + 0.03 * (1 - p), azim: 0.12 - 0.2 * p };
   }
   function placeCamera(c) {
     camera.position.set(target.x + c.dist * Math.cos(c.elev) * Math.sin(c.azim), target.y + c.dist * Math.sin(c.elev), target.z + c.dist * Math.cos(c.elev) * Math.cos(c.azim));
     camera.lookAt(target);
   }
   var cardH = 64, rowTop = 0;
-  // Closest camera distance at which the jar, the plinths and the cards all fit, at every moment
+  // Closest camera distance at which the jar, the stands, the stacks and the cards all fit, at every moment
   function fit(w, h) {
     var hostBox = host.getBoundingClientRect();
     var pot = hud.querySelector('.hud-pot');
     var potBox = pot ? pot.getBoundingClientRect() : null;
     var beside = !!potBox && potBox.right - hostBox.left < w * 0.35;   // wide screens: the amount sits at the left
-    var topLimit = beside ? 18 : potBox ? potBox.bottom - hostBox.top + 14 : h * 0.2;
+    var topLimit = beside ? 26 : potBox ? potBox.bottom - hostBox.top + 14 : h * 0.2;
     list.forEach(function (x) { cardH = Math.max(cardH, x.card.offsetHeight || 0); });
     rowTop = h - 20 - cardH;
     var bottomLimit = portrait && labelHost !== hud ? labelHost.getBoundingClientRect().top - hostBox.top - 12 : rowTop - 14;
     var leftLimit = Math.max(w * (portrait ? 0.05 : 0.04), beside ? potBox.right - hostBox.left + 28 : 0);
     var rightLimit = w - w * (portrait ? 0.05 : 0.04);
-    // Centre the scene in the free space (beside the amount, above the name cards). This shifts the view,
-    // not the perspective, so the scene can grow into the space instead of bumping into one edge.
+    // Centre the scene in the free space (beside the amount, above the name cards)
     var cx = (leftLimit + rightLimit) / 2 - w / 2, cy = (topLimit + bottomLimit) / 2 - h / 2;
     if (Math.abs(cx) > 0.5 || Math.abs(cy) > 0.5) camera.setViewOffset(w, h, -cx, -cy, w, h); else camera.clearViewOffset();
     var v = new THREE.Vector3();
     var pts = [];
-    spots.forEach(function (s) { pts.push([s[0] - 0.8, 0, s[1]], [s[0] + 0.8, 0, s[1]], [s[0], 0, s[1] + 0.8], [s[0], 0.3, s[1] - 0.8]); });
-    pts.push([0, 3.05, JAR_Z], [-1.05, 2.9, JAR_Z], [1.05, 2.9, JAR_Z]);
-    // the jar's rim when it tips forward to pour (it comes closer and rises), and room for the coins' arcs above it
-    var th = 0.5, py = 3.05 * Math.cos(th) + 1.0 * Math.sin(th), pz = JAR_Z + 1.0 + 3.05 * Math.sin(th) - 1.0 * Math.cos(th);
-    pts.push([-0.8, py, pz], [0.8, py, pz], [0, py + 0.55, pz + 0.3]);
+    list.forEach(function (x, i) {
+      var s = spots[i], top = STAND_TOP + x.n * COIN_H + 0.45;
+      pts.push([s[0] - 0.95, 0, s[1]], [s[0] + 0.95, 0, s[1]], [s[0], 0, s[1] + 0.95], [s[0], top, s[1]]);
+    });
+    pts.push([0, 3.0 + 0.75, JAR_Z], [-1.1, 2.9, JAR_Z], [1.1, 2.9, JAR_Z]);
+    // the jar's rim when it tips forward (it comes closer and rises), and room for the coins' arcs above it
+    var th = TILT + 0.04, py = 3.0 * Math.cos(th) + 1.0 * Math.sin(th), pz = JAR_Z + 1.0 + 3.0 * Math.sin(th) - 1.0 * Math.cos(th);
+    pts.push([-0.85, py, pz], [0.85, py, pz], [0, py + 0.6, pz + 0.3]);
     var times = [0, T_END * 0.5, T_END];
     function fits(dist) {
       baseDist = dist;
@@ -302,28 +342,68 @@ export function run(opts) {
   }
   window.addEventListener('resize', resize);
 
+  // ---------- Pop-ups: "+€612.50" over a stand when a coin lands ----------
+  var popups = [];
+  function popup(x, value, t) {
+    var tex = canvasTex(512, 128, function (g) {
+      g.font = '800 78px ' + font; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineJoin = 'round'; g.lineWidth = 20; g.strokeStyle = '#ffffff'; g.strokeText('+' + money(value), 256, 66);
+      g.fillStyle = x.css; g.fillText('+' + money(value), 256, 66);
+    });
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    s.renderOrder = 10; scene.add(s);
+    var top = STAND_TOP + x.stack * COIN_H;
+    // a newer pop-up replaces the one still rising over the same stand
+    popups.forEach(function (o) { if (o.who === x) o.t0 = Math.min(o.t0, t - 0.55); });
+    popups.push({ who: x, s: s, t0: t, x: x.group.position.x, y: top + 0.5, z: x.group.position.z });
+  }
+
+  // ---------- Sparkles for the cheer ----------
+  var starTex = canvasTex(64, 64, function (g) {
+    g.translate(32, 32);
+    g.beginPath();
+    for (var i = 0; i < 8; i++) { var rr = i % 2 ? 7 : 30, an = i * Math.PI / 4; g.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+    g.closePath(); g.fillStyle = '#FFD650'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#E89A14'; g.stroke();
+  });
+  var stars = [];
+  function burst(x, t) {
+    var top = STAND_TOP + x.stack * COIN_H;
+    for (var i = 0; i < 10; i++) {
+      var an = i / 10 * Math.PI * 2 + rnd() * 0.4, sp = 1.4 + rnd() * 1.2;
+      var mat = new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false });
+      mat.rotation = rnd() * Math.PI;
+      var s = new THREE.Sprite(mat); s.renderOrder = 9; scene.add(s);
+      stars.push({ s: s, t0: t, p: new THREE.Vector3(x.group.position.x, top + 0.2, x.group.position.z),
+        v: new THREE.Vector3(Math.cos(an) * sp, 3.2 + rnd() * 1.6, Math.sin(an) * sp), spin: (rnd() - 0.5) * 8, size: 0.2 + rnd() * 0.14 });
+    }
+  }
+
   // ---------- Coins in flight ----------
   var flying = [];
-  var G = new THREE.Vector3(0, -14, 0);
-  var mouthLocal = new THREE.Vector3(0, 2.86, 0.55);
-  function launch(q) {
+  var G = new THREE.Vector3(0, -15, 0);
+  var mouthLocal = new THREE.Vector3(0, 2.86, 0.5);
+  function launch(q, t) {
     var mesh = new THREE.Mesh(coinGeo, coinMats);
-    mesh.castShadow = true; scene.add(mesh);
+    outline(mesh, 1.1, 1.35, 1.1);
+    scene.add(mesh);
     var p0 = jar.localToWorld(mouthLocal.clone());
-    p0.x += (rnd() - 0.5) * 0.25;
+    p0.x += (rnd() - 0.5) * 0.3;
     var x = q.x;
-    var land = new THREE.Vector3(x.group.position.x + (rnd() - 0.5) * 0.03, x.top + COIN_H / 2 + x.landed * COIN_H, x.group.position.z + (rnd() - 0.5) * 0.03);
+    var jx = (rnd() - 0.5) * 0.05, jz = (rnd() - 0.5) * 0.05;
+    var local = new THREE.Vector3(jx, STAND_TOP + COIN_H / 2 + x.landed * COIN_H, jz);
+    var land = local.clone().add(x.group.position);
     x.landed++;
-    var T = 0.62 + p0.distanceTo(land) * 0.045;
+    var T = 0.72 + p0.distanceTo(land) * 0.05;
     var v = land.clone().sub(p0).sub(G.clone().multiplyScalar(0.5 * T * T)).divideScalar(T);
     var axis = new THREE.Vector3(1, (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6).normalize();
     var finalQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI * 2);
-    flying.push({ mesh: mesh, p0: p0, v: v, T: T, t: 0, axis: axis, spin: 9 + rnd() * 4, finalQ: finalQ, land: land, q: q, landed: false, settle: -1 });
+    flying.push({ mesh: mesh, p0: p0, v: v, T: T, t: 0, axis: axis, spin: 11 + rnd() * 5, finalQ: finalQ, local: local, q: q,
+      landed: false, settle: -1, shadow: blob(0.7) });
   }
   var spinQ = new THREE.Quaternion();
 
   // ---------- Loop ----------
-  var launched = 0, left = m.revenue, potShown = m.revenue, finalShown = false, cardsShown = false, ended = false;
+  var launched = 0, left = m.revenue, potShown = m.revenue, finalShown = false, cardsShown = false, ended = false, cheered = [];
   var clock = new THREE.Clock(), running = true, raf = 0, vproj = new THREE.Vector3(), stopAt = Infinity, simT = 0;
 
   function frame() {
@@ -337,23 +417,37 @@ export function run(opts) {
   function step(dt, t) {
     placeCamera(cameraPose(t));
 
-    // Plinths rise a little into place
+    // Stands: pop up, squash when a coin lands, hop in the cheer
     list.forEach(function (x, i) {
-      var p = easeOut(clamp01((t - T_RISE - i * 0.08) / 0.7));
-      x.group.position.y = -0.25 + 0.25 * p; x.group.scale.setScalar(0.9 + 0.1 * p);
+      var s = backOut((t - T_STAND - i * 0.08) / 0.45);
+      var e = spring(t - x.hitT, 9, 22);
+      var hop = standHop(i), hy = 0, hs = 0;
+      if (t >= hop - 0.1 && t < hop) hs = -0.1 * Math.sin(Math.PI / 2 * (t - hop + 0.1) / 0.1);
+      else if (t >= hop && t < hop + 0.42) { hy = 0.42 * arc((t - hop) / 0.42); hs = 0.06; }
+      else if (t >= hop + 0.42) hs = -0.14 * spring(t - hop - 0.42, 7, 18);
+      x.group.position.y = hy;
+      x.group.scale.set(s * (1 + 0.07 * e - 0.4 * hs), Math.max(0.001, s * (1 - 0.16 * e + hs)), s * (1 + 0.07 * e - 0.4 * hs));
+      x.blob.scale.setScalar(2.4 * Math.max(0.001, s) * (1 - 0.35 * hy));
+      if (t >= hop + 0.21 && !cheered[i]) { cheered[i] = true; burst(x, t); }
       x.shown += (x.got - x.shown) * Math.min(1, dt * 10);
       if (Math.abs(x.got - x.shown) < 0.005) x.shown = x.got;
       x.amtEl.textContent = money(x.shown);
     });
-    if (!cardsShown && t > T_RISE + 0.5) { cardsShown = true; list.forEach(function (x) { x.card.classList.add('show'); }); }
+    if (!cardsShown && t > T_STAND + 0.45) { cardsShown = true; list.forEach(function (x) { x.card.classList.add('show'); }); }
 
-    // The jar tips to pour, then stands back up
-    var tilt = ease(clamp01((t - T_TILT) / 0.55)) * (1 - ease(clamp01((t - T_LAST - 0.1) / 0.7)));
-    jarPivot.rotation.x = 0.5 * tilt;
+    // The jar
+    jar.visible = t >= T_DROP;
+    var jm = jarMotion(t);
+    jar.position.y = jm.y;
+    var sxz = 1 + 0.5 * (1 - jm.sy);
+    jar.scale.set(sxz, jm.sy, sxz);
+    jarPivot.rotation.x = tiltAt(t);
+    jarBlob.scale.setScalar(t < T_DROP ? 0.001 : 2.9 * (1 - 0.6 * clamp01(jm.y / 6.5)) * sxz);
+    jarBlob.material.opacity = 1 - 0.7 * clamp01(jm.y / 6.5);
 
     while (launched < queue.length && t >= launchAt[launched]) {
       var q = queue[launched]; launched++;
-      launch(q);
+      launch(q, t);
       left = Math.max(0, Math.round((left - q.v) * 100) / 100);
       drainTo(launched / queue.length);
     }
@@ -368,19 +462,45 @@ export function run(opts) {
         var s = Math.min(f.t, f.T);
         f.mesh.position.copy(f.p0).addScaledVector(f.v, s).addScaledVector(G, 0.5 * s * s);
         spinQ.setFromAxisAngle(f.axis, f.spin * s);
-        f.mesh.quaternion.copy(spinQ).slerp(f.finalQ, ease(clamp01((s / f.T - 0.55) / 0.45)));
+        f.mesh.quaternion.copy(spinQ).slerp(f.finalQ, ease((s / f.T - 0.6) / 0.4));
+        f.mesh.scale.setScalar(0.55 + 0.45 * backOut(s / 0.2));      // pops out of the jar
+        f.shadow.position.set(f.mesh.position.x, 0.006, f.mesh.position.z);
+        f.shadow.scale.setScalar(0.75 / (1 + 0.35 * f.mesh.position.y));
         if (f.t >= f.T) {
           f.landed = true; f.settle = 0;
-          f.mesh.position.copy(f.land); f.mesh.quaternion.copy(f.finalQ);
-          var x = f.q.x; x.got = Math.round((x.got + f.q.v) * 100) / 100;
+          var x = f.q.x;
+          scene.remove(f.shadow); f.shadow.material.dispose();
+          x.group.add(f.mesh);                                         // the stack now moves with its stand
+          f.mesh.position.copy(f.local); f.mesh.quaternion.copy(f.finalQ); f.mesh.scale.setScalar(1);
+          x.got = Math.round((x.got + f.q.v) * 100) / 100;
+          x.hitT = t; x.stack++;
+          popup(x, f.q.v, t);
+          x.card.classList.remove('bump'); void x.card.offsetWidth; x.card.classList.add('bump');
         }
       } else if (f.settle >= 0) {
-        // one small, damped settle
+        // the coin squashes flat and springs back
         f.settle += dt;
-        var u = f.settle / 0.32;
-        f.mesh.position.y = f.land.y + 0.05 * Math.sin(Math.min(1, u) * Math.PI) * (1 - u);
-        if (u >= 1) { f.mesh.position.y = f.land.y; f.settle = -1; flying.splice(i, 1); }
+        var e = spring(f.settle, 10, 26);
+        f.mesh.scale.set(1 + 0.18 * e, 1 - 0.4 * e, 1 + 0.18 * e);
+        if (f.settle >= 0.45) { f.mesh.scale.setScalar(1); f.settle = -1; flying.splice(i, 1); }
       }
+    }
+
+    for (var pi = popups.length - 1; pi >= 0; pi--) {
+      var pp = popups[pi], u = (t - pp.t0) / 0.75;
+      if (u >= 1) { scene.remove(pp.s); pp.s.material.map.dispose(); pp.s.material.dispose(); popups.splice(pi, 1); continue; }
+      var sc = (portrait ? 0.36 : 0.52) * backOut(u / 0.22);
+      pp.s.scale.set(sc * 4, sc, 1);
+      pp.s.position.set(pp.x, pp.y + 0.8 * easeOut(u), pp.z);
+      pp.s.material.opacity = 1 - clamp01((u - 0.65) / 0.35);
+    }
+    for (var si = stars.length - 1; si >= 0; si--) {
+      var st = stars[si], age = t - st.t0;
+      if (age >= 0.9) { scene.remove(st.s); st.s.material.dispose(); stars.splice(si, 1); continue; }
+      st.s.position.copy(st.p).addScaledVector(st.v, age).addScaledVector(G, 0.35 * age * age);
+      st.s.material.rotation += st.spin * dt;
+      var ss = st.size * backOut(age / 0.15) * (1 - clamp01((age - 0.5) / 0.4));
+      st.s.scale.set(ss, ss, 1);
     }
 
     if (!finalShown && t >= T_DONE) {
@@ -396,7 +516,7 @@ export function run(opts) {
     }
     if (t >= stopAt) freeze();
 
-    // Cards sit in a row along the bottom, each under its plinth
+    // Cards sit in a row along the bottom, each under its stand
     if (!portrait) list.forEach(function (x) {
       vproj.set(x.group.position.x, 0, x.group.position.z).project(camera);
       x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
@@ -415,8 +535,11 @@ export function run(opts) {
   function teardown() {
     freeze();
     hudNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
-    scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
-    envRT.dispose(); glassEnvRT.dispose(); pmrem.dispose();
+    scene.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (mm) { if (mm.map) mm.map.dispose(); mm.dispose(); });
+    });
+    ramp.dispose();
     renderer.dispose(); renderer.forceContextLoss();
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
   }
