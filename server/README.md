@@ -16,7 +16,7 @@ nginx keeps serving the website; it only passes `/api/` and `/admin` to this pro
 
 ## Install (once)
 
-Until the API answers on `/api/health`, the site's buttons keep going to the Google Forms (`FALLBACK_LINKS` in `assets/site.js`), so nothing breaks while you set this up.
+Every form on the site sends only to this API; nothing goes to Google Forms any more. If the API is down, the forms say they can't reach dioba.app and ask the person to try again. `node tests/site_links.test.js` fails if a page ever links to Google Forms again.
 
 1. Get the latest repo on the server (as you do now), then run:
 
