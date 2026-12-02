@@ -8,6 +8,10 @@
  *   PORT (8790), BASE_URL (https://dioba.app), SERVER_IP (shown to studios for Steam's IP allowlist),
  *   RESEND_API_KEY, MAIL_FROM ("Dioba <login@dioba.app>"), DIOBA_APP_DB, DIOBA_APP_SECRET_FILE,
  *   DIOBA_DEV_MAIL=1 (local testing only: print login links instead of emailing them)
+ *
+ * Pages: /studio/ (the studio: Steam, games, currency, history, delete everything) and, per game,
+ * /studio/games/<id> (revenue and imports), /team, /payouts, /payouts/<month>, /history.
+ * /studio/s/<token> is a collaborator's private statements page.
  */
 const http = require('node:http');
 const { open } = require('./lib/db');
@@ -20,11 +24,15 @@ const { syncStudio } = require('./lib/sync');
 const { sendMail } = require('./lib/mail');
 const pages = require('./lib/pages');
 const pp = require('./lib/pages-payouts');
+const games = require('./lib/games');
 const team = require('./lib/team');
 const payouts = require('./lib/payouts');
+const imports = require('./lib/imports');
+const history = require('./lib/history');
 
 const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
+const MAX_UPLOAD = imports.MAX_FILE + 64 * 1024;
 
 function rateLimiter(limit, windowMs) {
   const hits = new Map();
@@ -52,11 +60,13 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     const a = req.socket.remoteAddress || '';
     return (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1') && req.headers['x-real-ip'] ? String(req.headers['x-real-ip']) : a;
   }
-  function body(req) {
+  function raw(req, limit) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
-      req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
-      req.on('end', () => resolve(Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))));
+      let over = false;
+      // Past the limit, keep reading but drop the data, so the browser still gets the "too large" page
+      req.on('data', (c) => { if (over) return; size += c.length; if (size > limit) { over = true; chunks.length = 0; } else chunks.push(c); });
+      req.on('end', () => (over ? reject(new Error('too large')) : resolve(Buffer.concat(chunks))));
       req.on('error', reject);
     });
   }
@@ -78,6 +88,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
   const studioOf = (sess) => db.prepare('SELECT id, name, email FROM studios WHERE id = ?').get(sess.studioId);
+  const notFound = (res) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/']));
 
   function startSync(studioId) {
     if (syncing.has(studioId)) return false;
@@ -88,17 +99,32 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     return true;
   }
 
-  function dashboard(req, res, sess, url) {
-    const studio = db.prepare('SELECT id, name, email FROM studios WHERE id = ?').get(sess.studioId);
-    const n = url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
-    html(res, 200, pages.dashboardPage({
-      studio, csrf: sess.csrf, notice: n, serverIp: config.serverIp || 'this server\'s address',
+  function home(res, sess, url) {
+    const studio = studioOf(sess);
+    const appNames = {};
+    for (const r of db.prepare(`SELECT DISTINCT s.appid, n.name FROM sales s LEFT JOIN steam_names n ON n.studio_id = s.studio_id AND n.kind = 'app' AND n.steam_id = s.appid
+      WHERE s.studio_id = ? ORDER BY s.appid`).all(studio.id)) appNames[r.appid] = r.name || 'App';
+    html(res, 200, pages.homePage({
+      studio, csrf: sess.csrf, notice: noticeOf(url), serverIp: config.serverIp || 'this server\'s address',
       key: db.prepare('SELECT key_hint FROM steam_keys WHERE studio_id = ?').get(studio.id),
       state: db.prepare('SELECT * FROM sync_state WHERE studio_id = ?').get(studio.id),
       lastRun: db.prepare('SELECT * FROM sync_runs WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(studio.id),
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
-      settings: revenue.settings(db, studio.id), revenue: revenue.rows(db, studio.id)
+      games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames
     }));
+  }
+
+  function importView(res, sess, game, draft, f, notice) {
+    const parsed = imports.parse(draft.content);
+    let guess = imports.guess(parsed), preview = null;
+    const cur = revenue.currency(db, game.studio_id);
+    if (f) {
+      const o = imports.options(parsed, f);
+      guess = Object.assign({}, f, { date_format: o.date_format, rate: String(o.rate), cut: String(o.cut), filter_col: o.filter_col == null ? '' : String(o.filter_col) });
+      preview = imports.totals(parsed, o);
+      preview.overlap = imports.overlap(db, game, draft.store, preview.months.map((m) => m.month));
+    }
+    return html(res, 200, pages.importPage({ studio: studioOf(sess), csrf: sess.csrf, games: games.list(db, sess.studioId), game, draft, parsed, guess, preview, currency: cur, notice }));
   }
 
   return async function handle(req, res) {
@@ -107,37 +133,67 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     try {
       if (p === '/studio/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
       const sess = auth.session(db, cookies(req)[COOKIE]);
+      const gm = p.match(/^\/studio\/games\/(\d+)(\/.*)?$/);
 
       if (req.method === 'GET' || req.method === 'HEAD') {
-        if (p === '/studio') return sess ? dashboard(req, res, sess, url) : redirect(res, '/studio/login');
+        if (p === '/studio') return sess ? home(res, sess, url) : redirect(res, '/studio/login');
         if (p === '/studio/login') return sess ? redirect(res, '/studio/') : html(res, 200, pages.loginPage());
         if (p === '/studio/auth') return html(res, 200, pages.confirmLoginPage(url.searchParams.get('token') || ''));
         const link = p.match(/^\/studio\/s\/([A-Za-z0-9_-]{1,100})$/);
-        if (link) {      // a collaborator\'s private statements link: no login, the link itself is the key
+        if (link) {      // a collaborator's private statements link: no login, the link itself is the key
           const member = team.byLink(db, link[1]);
           if (!member) return html(res, 404, pages.messagePage('Link not found', 'This statements link doesn\'t work any more. Ask the studio for a new one.'), { 'Referrer-Policy': 'no-referrer' });
           return html(res, 200, pp.collaboratorPage(payouts.collaboratorView(db, member)), { 'Referrer-Policy': 'no-referrer' });
         }
-        if (!sess && /^\/studio\/(team|payouts)(\/|$)/.test(p)) return redirect(res, '/studio/login');
-        if (p === '/studio/team') {
-          const studio = studioOf(sess), members = team.list(db, sess.studioId), links = {};
+        if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res);
+        const studio = studioOf(sess), all = games.list(db, studio.id);
+        if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
+        if (p === '/studio/history') {
+          const entries = history.list(db, studio.id, { before: url.searchParams.get('before') });
+          return html(res, 200, pages.historyPage({ studio, csrf: sess.csrf, games: all, entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),
+            more: entries.length === 200 ? entries[entries.length - 1].id : null }));
+        }
+        if (!gm) return notFound(res);
+        const game = games.get(db, studio.id, gm[1]);
+        if (!game) return notFound(res);
+        const rest = gm[2] || '', common = { studio, csrf: sess.csrf, games: all, game, notice: noticeOf(url) };
+        if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game) })));
+        if (rest === '/team') {
+          const members = team.list(db, game.id), links = {};
           for (const m of members) if (m.link_enc) links[m.id] = config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m);
-          return html(res, 200, pp.teamPage({ studio, csrf: sess.csrf, notice: noticeOf(url), members, settings: revenue.settings(db, sess.studioId), links }));
+          return html(res, 200, pp.teamPage(Object.assign(common, { members, settings: revenue.settings(db, game), links })));
         }
-        if (p === '/studio/payouts') {
-          return html(res, 200, pp.payoutsPage({ studio: studioOf(sess), csrf: sess.csrf, notice: noticeOf(url), calc: payouts.calc(db, sess.studioId), sent: payouts.sentFor(db, sess.studioId) }));
+        if (rest === '/payouts') return html(res, 200, pp.payoutsPage(Object.assign(common, { calc: payouts.calc(db, game), sent: payouts.sentFor(db, game) })));
+        if (rest === '/history') {
+          const entries = history.list(db, studio.id, { gameId: game.id, before: url.searchParams.get('before') });
+          return html(res, 200, pages.historyPage(Object.assign(common, { entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),
+            more: entries.length === 200 ? entries[entries.length - 1].id : null })));
         }
-        const pm = p.match(/^\/studio\/payouts\/(\d{4}-\d{2})$/);
+        const pm = rest.match(/^\/payouts\/(\d{4}-\d{2})$/);
         if (pm) {
-          const view = payouts.monthView(db, sess.studioId, pm[1]);
-          if (view) return html(res, 200, pp.monthPage({ studio: studioOf(sess), csrf: sess.csrf, notice: noticeOf(url), view, today: new Date().toISOString().slice(0, 10) }));
+          const view = payouts.monthView(db, game, pm[1]);
+          if (view) return html(res, 200, pp.monthPage(Object.assign(common, { view, today: new Date().toISOString().slice(0, 10) })));
         }
-        return html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/']));
+        const dm = rest.match(/^\/import\/(\d+)$/);
+        if (dm) {
+          const draft = imports.getDraft(db, game, dm[1]);
+          if (!draft) return flash(res, 'That upload has expired. Upload the file again.', true, pages.gameUrl(game));
+          return importView(res, sess, game, draft, null, noticeOf(url));
+        }
+        return notFound(res);
       }
+
       if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
       if (!sameOrigin(req)) return html(res, 403, pages.messagePage('Not allowed', 'That form came from another site.'));
-      let f;
-      try { f = await body(req); } catch (e) { return html(res, 413, pages.messagePage('Too large', 'That was more than a form should send.')); }
+      const isUpload = !!gm && gm[2] === '/import';
+      let f, upload = null;
+      try {
+        const buf = await raw(req, isUpload ? MAX_UPLOAD : MAX_BODY);
+        if (isUpload) { const mp = imports.multipart(buf, req.headers['content-type']); f = mp.fields; upload = mp.files.file || null; }
+        else f = Object.fromEntries(new URLSearchParams(buf.toString('utf8')));
+      } catch (e) {
+        return html(res, 413, pages.messagePage('Too large', isUpload ? 'The file is larger than 5 MB. Export a shorter period.' : 'That was more than a form should send.'));
+      }
 
       if (p === '/studio/login') {
         const email = String(f.email || '').trim().toLowerCase().slice(0, 254);
@@ -162,6 +218,9 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       // Everything below needs a session and the form's CSRF token
       if (!sess) return redirect(res, '/studio/login');
       if (String(f.csrf || '') !== sess.csrf) return html(res, 403, pages.messagePage('Form expired', 'Reload the page and try again.', ['Back', '/studio/']));
+      const studio = studioOf(sess);
+      const who = studio.email;
+      const log_ = (gameId, what, detail) => history.add(db, studio.id, gameId, who, what, detail);
 
       if (p === '/studio/logout') {
         auth.logout(db, cookies(req)[COOKIE]);
@@ -172,63 +231,148 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         if (!/^[A-Za-z0-9]{16,64}$/.test(key)) return flash(res, 'That doesn\'t look like a Steam Web API key.', true);
         try { await steam.changedDates(steamFetch, key, '0'); }
         catch (e) { return flash(res, 'Steam didn\'t accept the key: ' + e.message + ' Nothing was saved.', true); }
-        studios.setKey(db, secret, sess.studioId, key);
-        startSync(sess.studioId);
+        const had = !!db.prepare('SELECT 1 FROM steam_keys WHERE studio_id = ?').get(studio.id);
+        studios.setKey(db, secret, studio.id, key);
+        log_(null, had ? 'Steam key replaced' : 'Steam connected', 'key ending in ' + key.slice(-4));
+        startSync(studio.id);
         return flash(res, 'Steam is connected. The first sync has started; refresh in a minute to see your sales.');
       }
       if (p === '/studio/sync') {
-        return flash(res, startSync(sess.studioId) ? 'Sync started. Refresh in a minute.' : 'A sync is already running.');
+        return flash(res, startSync(studio.id) ? 'Sync started. Refresh in a minute.' : 'A sync is already running.');
       }
-      if (p === '/studio/settings') {
-        try { revenue.saveSettings(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true); }
-        return flash(res, 'Settings saved.');
+      if (p === '/studio/currency') {
+        const before = revenue.currency(db, studio.id);
+        const cur = String(f.currency || '').trim().slice(0, 4);
+        if (!cur) return flash(res, 'Type a currency, e.g. € or USD.', true);
+        db.prepare('UPDATE studio_settings SET currency = ? WHERE studio_id = ?').run(cur, studio.id);
+        if (cur !== before) log_(null, 'Currency changed', before + ' → ' + cur);
+        return flash(res, 'Saved.');
       }
-      if (p === '/studio/deal') {
-        try { payouts.saveDeal(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
-        return flash(res, 'Saved.', false, '/studio/team');
+      if (p === '/studio/games/add') {
+        let id;
+        try { id = games.add(db, studio.id, f.name); } catch (e) { return flash(res, e.message, true); }
+        log_(id, 'Game added', String(f.name).trim().slice(0, 80));
+        return flash(res, 'Added. Set its Steam app IDs below so only its sales count.', false, '/studio/games/' + id);
       }
-      if (p === '/studio/team/add') {
-        try { team.add(db, sess.studioId, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
-        return flash(res, 'Added ' + String(f.name || '').trim().slice(0, 80) + '.', false, '/studio/team');
+      if (p === '/studio/delete') {
+        if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true);
+        studios.deleteStudio(db, studio.id);
+        return html(res, 200, pages.messagePage('Everything is deleted', 'Your account, Steam key and all data are gone from Dioba. You can also revoke the key in Steamworks.', ['Back to dioba.app', '/']),
+          { 'Set-Cookie': setCookie('', 0) });
       }
-      const tm = p.match(/^\/studio\/team\/(\d+)(\/link|\/delete)?$/);
+
+      // ---------- A game's forms ----------
+      if (!gm) return notFound(res);
+      const game = games.get(db, studio.id, gm[1]);
+      if (!game) return flash(res, 'That game isn\'t in your studio.', true);
+      const rest = gm[2] || '';
+      const G = (r = '') => pages.gameUrl(game, r);
+
+      if (rest === '/settings') {
+        let changed;
+        try { changed = revenue.saveSettings(db, game, f); } catch (e) { return flash(res, e.message, true, G()); }
+        if (changed.length) log_(game.id, 'Revenue settings changed', changed.join('; '));
+        return flash(res, 'Settings saved.', false, G());
+      }
+      if (rest === '/rename') {
+        let name;
+        try { name = games.rename(db, game, f.name); } catch (e) { return flash(res, e.message, true, G()); }
+        if (name !== game.name) log_(game.id, 'Game renamed', game.name + ' → ' + name);
+        return flash(res, 'Renamed.', false, G());
+      }
+      if (rest === '/delete') {
+        if (String(f.confirm || '').trim() !== game.name) return flash(res, 'Type the game\'s name exactly to confirm.', true, G());
+        try { games.remove(db, game); } catch (e) { return flash(res, e.message, true, G()); }
+        log_(game.id, 'Game deleted', game.name + ', with its team, statements and imports');
+        return flash(res, 'Deleted ' + game.name + '.');
+      }
+      const rm = rest.match(/^\/revenue\/(\d{4}-\d{2})$/);
+      if (rm) {
+        let changed;
+        try { changed = revenue.saveMonth(db, game, rm[1], f); } catch (e) { return flash(res, e.message, true, G()); }
+        if (changed) log_(game.id, 'Revenue for ' + payouts.monthLabel(rm[1]) + ' changed', changed);
+        return flash(res, 'Saved.', false, G());
+      }
+      if (rest === '/import') {
+        let id;
+        try { id = imports.createDraft(db, game, f.store, upload && upload.filename, upload && upload.data); } catch (e) { return flash(res, e.message, true, G()); }
+        return redirect(res, G('/import/' + id));
+      }
+      const im = rest.match(/^\/import\/(\d+)\/(preview|confirm)$/);
+      if (im) {
+        const draft = imports.getDraft(db, game, im[1]);
+        if (!draft) return flash(res, 'That upload has expired. Upload the file again.', true, G());
+        if (im[2] === 'preview') {
+          try { return importView(res, sess, game, draft, f, null); }
+          catch (e) { return flash(res, e.message, true, G('/import/' + draft.id)); }
+        }
+        let r;
+        try { r = imports.confirm(db, game, draft, imports.options(imports.parse(draft.content), f)); }
+        catch (e) { return flash(res, e.message, true, G('/import/' + draft.id)); }
+        const cur = revenue.currency(db, studio.id);
+        log_(game.id, 'Sales report imported', draft.store + ', ' + draft.file_name + ': ' + r.months.length + ' month(s), ' + pages.money(r.total, cur).replace(/&amp;/g, '&'));
+        return flash(res, 'Imported ' + r.months.length + ' month(s) from ' + draft.store + '.', false, G());
+      }
+      const idm = rest.match(/^\/imports\/(\d+)\/delete$/);
+      if (idm) {
+        let imp;
+        try { imp = imports.remove(db, game, idm[1]); } catch (e) { return flash(res, e.message, true, G()); }
+        log_(game.id, 'Import removed', imp.store + ', ' + imp.file_name);
+        return flash(res, 'Removed the ' + imp.store + ' import.', false, G());
+      }
+      if (rest === '/deal') {
+        let changed;
+        try { changed = games.saveDeal(db, game, f); } catch (e) { return flash(res, e.message, true, G('/team')); }
+        if (changed.length) log_(game.id, 'Deal changed', changed.join('; '));
+        return flash(res, 'Saved.', false, G('/team'));
+      }
+      if (rest === '/team/add') {
+        let r;
+        try { r = team.add(db, game, f); } catch (e) { return flash(res, e.message, true, G('/team')); }
+        const name = String(f.name || '').trim().slice(0, 80);
+        log_(game.id, 'Person added: ' + name, r.detail);
+        return flash(res, 'Added ' + name + '.', false, G('/team'));
+      }
+      const tm = rest.match(/^\/team\/(\d+)(\/link|\/delete)?$/);
       if (tm) {
-        const member = team.get(db, sess.studioId, tm[1]);
-        if (!member) return flash(res, 'That person isn\'t on your team.', true, '/studio/team');
-        if (tm[2] === '/delete') { team.remove(db, sess.studioId, member.id); return flash(res, 'Removed ' + member.name + '.', false, '/studio/team'); }
-        if (tm[2] === '/link') { team.newLink(db, secret, member); return flash(res, 'New private link made for ' + member.name + '. Open "Private statements link" to copy it.', false, '/studio/team'); }
-        try { team.update(db, sess.studioId, member.id, f); } catch (e) { return flash(res, e.message, true, '/studio/team'); }
-        return flash(res, 'Saved ' + String(f.name || '').trim().slice(0, 80) + '.', false, '/studio/team');
+        const member = team.get(db, studio.id, tm[1]);
+        if (!member || member.game_id !== game.id) return flash(res, 'That person isn\'t on this game\'s team.', true, G('/team'));
+        if (tm[2] === '/delete') {
+          team.remove(db, member);
+          log_(game.id, 'Person removed: ' + member.name, 'with their sent statements and link');
+          return flash(res, 'Removed ' + member.name + '.', false, G('/team'));
+        }
+        if (tm[2] === '/link') {
+          team.newLink(db, secret, member);
+          log_(game.id, 'New private link: ' + member.name, 'the old link stopped working');
+          return flash(res, 'New private link made for ' + member.name + '. Open "Private statements link" to copy it.', false, G('/team'));
+        }
+        let changed;
+        try { changed = team.update(db, member, f); } catch (e) { return flash(res, e.message, true, G('/team')); }
+        if (changed.length) log_(game.id, 'Person changed: ' + member.name, changed.join('; '));
+        return flash(res, 'Saved ' + String(f.name || '').trim().slice(0, 80) + '.', false, G('/team'));
       }
-      const sm = p.match(/^\/studio\/payouts\/(\d{4}-\d{2})\/(send|paid\/(\d+))$/);
+      const sm = rest.match(/^\/payouts\/(\d{4}-\d{2})\/(send|paid\/(\d+))$/);
       if (sm) {
-        const back = '/studio/payouts/' + sm[1];
+        const back = G('/payouts/' + sm[1]);
         if (sm[2] === 'send') {
           if (!f.confirm) return flash(res, 'Tick "I checked these amounts" first.', true, back);
           let r;
-          try { r = await payouts.sendMonth(db, secret, sess.studioId, sm[1], { baseUrl: config.baseUrl, send, studio: studioOf(sess) }); }
+          try { r = await payouts.sendMonth(db, secret, game, sm[1], { baseUrl: config.baseUrl, send, studio }); }
           catch (e) { return flash(res, e.message, true, back); }
+          if (r.sent.length) log_(game.id, 'Statements sent for ' + payouts.monthLabel(sm[1]), r.sent.join(', '));
           const parts = [];
           if (r.sent.length) parts.push('Sent to ' + r.sent.join(', ') + '.');
           if (r.failed.length) parts.push('Couldn\'t email ' + r.failed.join(', ') + '; try again in a minute.');
           if (r.skipped.length) parts.push('No email for ' + r.skipped.join(', ') + '.');
           return flash(res, parts.join(' ') || 'Nothing new to send.', !!r.failed.length || !r.sent.length, back);
         }
-        try { payouts.markPaid(db, sess.studioId, sm[3], sm[1], f); } catch (e) { return flash(res, e.message, true, back); }
+        let r;
+        try { r = payouts.markPaid(db, game, sm[3], sm[1], f); } catch (e) { return flash(res, e.message, true, back); }
+        log_(game.id, 'Marked ' + r.text + ': ' + r.member.name, payouts.monthLabel(sm[1]));
         return flash(res, f.undo ? 'Marked not paid.' : 'Marked paid.', false, back);
       }
-      const m = p.match(/^\/studio\/revenue\/(\d{4}-\d{2})$/);
-      if (m) {
-        try { revenue.saveMonth(db, sess.studioId, m[1], f); } catch (e) { return flash(res, e.message, true); }
-        return flash(res, 'Saved.');
-      }
-      if (p === '/studio/delete') {
-        if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true);
-        studios.deleteStudio(db, sess.studioId);
-        return html(res, 200, pages.messagePage('Everything is deleted', 'Your account, Steam key and all data are gone from Dioba. You can also revoke the key in Steamworks.', ['Back to dioba.app', '/']),
-          { 'Set-Cookie': setCookie('', 0) });
-      }
-      return html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/']));
+      return notFound(res);
     } catch (e) {
       log.error(e);
       if (!res.headersSent) html(res, 500, pages.messagePage('Something went wrong', 'Please try again. If it keeps happening, email hello@dioba.app.'));
@@ -236,7 +380,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   };
 }
 
-// "/studio/login/sent" is a GET after the redirect; served by the GET branch below via a small wrapper
+// "/studio/login/sent" is a GET after the redirect; served by this small wrapper
 function withSentPage(handler) {
   return (req, res) => {
     if (req.method === 'GET' && new URL(req.url, 'http://local').pathname === '/studio/login/sent') {

@@ -6,6 +6,8 @@ const money = (cents, cur) => (cents < 0 ? '-' : '') + esc(cur) + (Math.abs(cent
 const usd = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthLabel = (ym) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 const hidden = (csrf) => '<input type="hidden" name="csrf" value="' + esc(csrf) + '">';
+const when = (iso) => esc(String(iso || '').replace('T', ' ').replace(/:\d\dZ$/, ' UTC'));
+const gameUrl = (g, rest = '') => '/studio/games/' + Number(g.id) + rest;
 
 const STYLE = `
   .app { padding: var(--s-6) 0 var(--s-8); }
@@ -17,12 +19,13 @@ const STYLE = `
   .muted { color: var(--ink-soft); font-size: var(--t-small); }
   .notice { background: #E6F1F1; border: 1px solid #BFDCDC; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: var(--s-4) 0; }
   .notice.err { background: #FBEDEB; border-color: #E8C3BD; color: var(--error); }
+  .notice.warn { background: #FFF4E0; border-color: #F0D29B; }
   .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
   .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .status.ok i { background: var(--primary); } .status.bad i { background: var(--error); }
   .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: flex-end; }
   label.f { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-small); font-weight: 600; }
-  label.f input { font-weight: 400; }
+  label.f input, label.f select { font-weight: 400; }
   .wide input { min-width: 20rem; }
   .wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
   table { width: 100%; border-collapse: collapse; font-size: .92rem; }
@@ -32,6 +35,7 @@ const STYLE = `
   tr:last-child td { border-bottom: none; }
   td input { width: 6.5rem; min-height: 34px; text-align: right; }
   td input.s { width: 4.5rem; }
+  td.l, th.l { text-align: left; white-space: normal; }
   .b { font-weight: 700; }
   .danger { border-color: #E8C3BD; }
   .btn-danger { background: var(--error); border-color: var(--error); color: #fff; }
@@ -39,6 +43,9 @@ const STYLE = `
   .steps { margin: 0 0 var(--s-4); padding-left: 1.2rem; }
   .steps li { padding: 2px 0; }
   code { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; }
+  .gamebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-3); font-size: var(--t-small); }
+  .gamebar a { text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
+  .gamebar a[aria-current="page"] { color: var(--ink); border-color: var(--ink); font-weight: 600; }
   .tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--line); margin: 0 0 var(--s-5); overflow-x: auto; }
   .tabs a { padding: 10px 14px; color: var(--ink-soft); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
   .tabs a:hover { color: var(--ink); }
@@ -51,21 +58,31 @@ const STYLE = `
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
 `;
 
+/*
+ * opts.studio + opts.csrf: logged in (shows Log out). opts.games + opts.game + opts.tab: a game's page, with the
+ * game switcher and the game's tabs. opts.home: the studio home is the current page.
+ */
 function layout(title, body, opts = {}) {
   const nav = opts.studio
     ? '<nav class="site-nav" aria-label="Account"><span class="muted">' + esc(opts.studio.name) + '</span>' +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
+  let top = '';
+  if (opts.studio && opts.games) {
+    top = '<nav class="gamebar" aria-label="Games"><a href="/studio/"' + (opts.home ? ' aria-current="page"' : '') + '>Studio</a>' +
+      opts.games.map((g) => '<a href="' + gameUrl(g) + '"' + (opts.game && opts.game.id === g.id ? ' aria-current="page"' : '') + '>' + esc(g.name) + '</a>').join('') + '</nav>';
+    if (opts.game && opts.tab) top += tabs(opts.game, opts.tab);
+  }
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
-    '<body><div class="container"><header class="site-header"><a class="wordmark" href="/studio/"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app">' + (opts.studio && opts.tab ? tabs(opts.tab) : '') + body + '</main></div></body></html>';
+    '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
+    '<main class="app">' + top + body + '</main></div></body></html>';
 }
 
-function tabs(active) {
-  return '<nav class="tabs" aria-label="Sections">' + [['revenue', 'Revenue', '/studio/'], ['team', 'Team', '/studio/team'], ['payouts', 'Payouts and statements', '/studio/payouts']]
-    .map((t) => '<a href="' + t[2] + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] + '</a>').join('') + '</nav>';
+function tabs(game, active) {
+  return '<nav class="tabs" aria-label="' + esc(game.name) + '">' + [['revenue', 'Revenue', ''], ['team', 'Team', '/team'], ['payouts', 'Payouts and statements', '/payouts'], ['history', 'History', '/history']]
+    .map((t) => '<a href="' + gameUrl(game, t[2]) + '"' + (t[0] === active ? ' aria-current="page"' : '') + '>' + t[1] + '</a>').join('') + '</nav>';
 }
 
 function notice(n) {
@@ -98,51 +115,44 @@ function messagePage(title, text, link) {
     (link ? '<a class="btn btn-primary" href="' + esc(link[1]) + '">' + esc(link[0]) + '</a>' : '') + '</div>');
 }
 
-function dashboardPage(d) {
-  const { studio, csrf, key, state, lastRun, syncing, settings: s, revenue, serverIp } = d;
-  const cur = s.currency;
+/* ---------- Studio home: Steam, games, currency, delete everything ---------- */
+
+function homePage(d) {
+  const { studio, csrf, key, state, lastRun, syncing, serverIp, games, currency, appNames } = d;
   let steamPanel;
   if (key) {
     const ok = state && state.last_ok_at && !state.last_error;
     steamPanel = '<h2>Steam</h2><p><span class="status ' + (state && state.last_error ? 'bad' : ok ? 'ok' : '') + '"><i></i>' +
       (state && state.last_error ? 'Last sync failed' : ok ? 'Connected' : 'Connected, not synced yet') + '</span></p>' +
       '<p class="muted">Key ending in <code>' + esc(key.key_hint) + '</code>. ' +
-      (state && state.last_ok_at ? 'Last successful sync: ' + esc(state.last_ok_at.replace('T', ' ').replace('Z', ' UTC')) + '.' : '') + '</p>' +
+      (state && state.last_ok_at ? 'Last successful sync: ' + when(state.last_ok_at) + '.' : '') + '</p>' +
       (state && state.last_error ? '<p class="notice err">' + esc(state.last_error) + '</p>' : '') +
       (lastRun ? '<p class="muted">Last run: ' + esc(lastRun.status) + ', ' + lastRun.dates + ' day(s), ' + lastRun.rows + ' sales rows.</p>' : '') +
       '<div class="row"><form method="post" action="/studio/sync">' + hidden(csrf) + '<button class="btn btn-primary btn-sm" type="submit"' + (syncing ? ' disabled' : '') + '>' + (syncing ? 'Syncing…' : 'Sync now') + '</button></form>' +
       '<details><summary class="muted" style="cursor:pointer;padding:8px 0">Replace the key</summary>' + keyForm(csrf, serverIp, true) + '</details></div>' +
-      '<p class="muted" style="margin-top:var(--s-3)">Dioba also syncs every morning by itself.</p>';
+      '<p class="muted" style="margin-top:var(--s-3)">Dioba also syncs every morning by itself. No Steam key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
   } else {
-    steamPanel = '<h2>Connect Steam</h2>' + keyForm(csrf, serverIp, false);
+    steamPanel = '<h2>Connect Steam</h2>' + keyForm(csrf, serverIp, false) +
+      '<p class="muted" style="margin-top:var(--s-3)">Rather not share a key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
   }
-
-  const revRows = revenue.map((r) => '<tr><td class="b">' + monthLabel(r.month) + '</td><td>' + usd(r.steamUsd) + '</td>' +
-    '<td><form id="m' + r.month + '" method="post" action="/studio/revenue/' + r.month + '">' + hidden(csrf) + '</form>' +
-    '<input form="m' + r.month + '" class="input s" name="steam_cut_pct" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + monthLabel(r.month) + '"></td>' +
-    '<td><input form="m' + r.month + '" class="input s" name="usd_rate" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + monthLabel(r.month) + '"></td>' +
-    '<td>' + money(r.steamPayoutCents, cur) + '</td>' +
-    '<td><input form="m' + r.month + '" class="input" name="other" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + monthLabel(r.month) + '"></td>' +
-    '<td><input form="m' + r.month + '" class="input" name="override" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + monthLabel(r.month) + '"></td>' +
-    '<td class="b">' + money(r.receivedCents, cur) + '</td>' +
-    '<td><button form="m' + r.month + '" class="btn btn-sm" type="submit">Save</button></td></tr>').join('');
-
+  const several = games.length > 1;
+  const gameRows = games.map((g) => '<tr><td class="b"><a href="' + gameUrl(g) + '">' + esc(g.name) + '</a></td><td class="l">' +
+    (g.apps ? esc(g.apps.split(/,\s*/).map((a) => appNames[a] ? appNames[a] + ' (' + a + ')' : a).join(', ')) : several ? '<span class="pill warn">All Steam apps: set this game\'s app IDs</span>' : '<span class="muted">All Steam apps</span>') + '</td>' +
+    '<td><a href="' + gameUrl(g, '/team') + '">Team</a> · <a href="' + gameUrl(g, '/payouts') + '">Payouts</a></td></tr>').join('');
+  const apps = Object.keys(appNames);
   return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.email) + '</p>' + notice(d.notice) +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
-    '<section class="panel"><h2>Settings</h2><form method="post" action="/studio/settings">' + hidden(csrf) +
-    '<div class="row"><label class="f">Currency<input class="input" name="currency" value="' + esc(s.currency) + '" maxlength="4" style="width:5rem"></label>' +
-    '<label class="f">Steam\'s cut %<input class="input" name="steam_cut_pct" value="' + esc(s.steam_cut_pct) + '" inputmode="decimal" style="width:6rem"></label>' +
-    '<label class="f">USD to ' + esc(s.currency) + '<input class="input" name="usd_rate" value="' + esc(s.usd_rate) + '" inputmode="decimal" style="width:6rem"></label></div>' +
-    '<div class="row" style="margin-top:var(--s-3)"><label class="f">First month<input class="input" name="start_month" value="' + esc(s.start_month) + '" placeholder="2026-01" style="width:7rem"></label>' +
-    '<label class="f">Steam app IDs (empty = all)<input class="input" name="apps" value="' + esc(s.apps) + '" placeholder="e.g. 480"></label></div>' +
-    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Save settings</button></p></form></section></div>' +
-    '<h2>Revenue received</h2><p class="muted">Steam\'s net sales less Steam\'s cut, times the exchange rate, plus other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.</p>' +
-    (revenue.length ? '<div class="wrap"><table><tr><th>Month</th><th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th><th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>' + revRows + '</table></div>'
-      : '<p class="panel muted">No revenue yet. Connect Steam and sync, and your months appear here.</p>') +
-    '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="/studio/team">Team</a> page; their payouts follow from this revenue.</p>' +
-    '<section class="panel danger" style="margin-top:var(--s-6)"><h2>Delete everything</h2><p class="muted">Deletes your account, your Steam key and all sales and settings from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
+    '<section class="panel"><h2>Games</h2><div class="wrap"><table><tr><th>Game</th><th class="l">Steam apps</th><th></th></tr>' + gameRows + '</table></div>' +
+    (several && games.some((g) => !g.apps) ? '<p class="muted" style="margin-top:var(--s-3)">With several games, give each one its Steam app IDs (on its Revenue page), or every game counts all your Steam sales.</p>' : '') +
+    (apps.length ? '<p class="muted" style="margin-top:var(--s-3)">Steam apps seen in your sales: ' + apps.map((a) => esc(appNames[a]) + ' (' + esc(a) + ')').join(', ') + '.</p>' : '') +
+    '<form method="post" action="/studio/games/add" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
+    '<label class="f">New game<input class="input" name="name" required maxlength="80" placeholder="Game name" style="width:14rem"></label><button class="btn btn-sm" type="submit">Add game</button></form></section></div>' +
+    '<div class="grid" style="margin-top:0"><section class="panel"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
+    '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form></section>' +
+    '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section></div>' +
+    '<section class="panel danger" style="margin-top:var(--s-6)"><h2>Delete everything</h2><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
     '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></section>',
-  { studio, csrf, tab: 'revenue' });
+  { studio, csrf, games, home: true });
 }
 
 function keyForm(csrf, serverIp, replacing) {
@@ -151,7 +161,110 @@ function keyForm(csrf, serverIp, replacing) {
     '<li>Paste the group\'s <b>Financial Web API key</b> here. Dioba checks it with Steam, then stores it encrypted.</li></ol>') +
     '<form method="post" action="/studio/steam/key" class="row">' + hidden(csrf) +
     '<label class="f wide">Financial Web API key<input class="input" name="key" required autocomplete="off" spellcheck="false" maxlength="64"></label>' +
-    '<button class="btn btn-primary btn-sm" type="submit">' + (replacing ? 'Replace key' : 'Connect Steam') + '</button></form>';
+    '<button class="btn btn-primary btn-sm" type="submit">' + (replacing ? 'Replace key' : 'Connect Steam') + '</button></form>' +
+    '<p class="muted" style="margin-top:var(--s-3)"><a href="/security.html">How Dioba protects the key</a></p>';
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, loginPage, checkEmailPage, confirmLoginPage, messagePage, dashboardPage, esc };
+/* ---------- A game's Revenue page ---------- */
+
+function gamePage(d) {
+  const { studio, csrf, games, game, settings: s, revenue, imports } = d;
+  const cur = s.currency;
+  const anyImports = revenue.some((r) => r.importCents);
+  const revRows = revenue.map((r) => {
+    const fid = 'm' + r.month;
+    return '<tr><td class="b">' + monthLabel(r.month) + '</td><td>' + usd(r.steamUsd) + '</td>' +
+      '<td><form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/' + r.month) + '">' + hidden(csrf) + '</form>' +
+      '<input form="' + fid + '" class="input s" name="steam_cut_pct" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + monthLabel(r.month) + '"></td>' +
+      '<td><input form="' + fid + '" class="input s" name="usd_rate" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + monthLabel(r.month) + '"></td>' +
+      '<td>' + money(r.steamPayoutCents, cur) + '</td>' +
+      (anyImports ? '<td>' + money(r.importCents, cur) + '</td>' : '') +
+      '<td><input form="' + fid + '" class="input" name="other" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + monthLabel(r.month) + '"></td>' +
+      '<td><input form="' + fid + '" class="input" name="override" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + monthLabel(r.month) + '"></td>' +
+      '<td class="b">' + money(r.receivedCents, cur) + '</td>' +
+      '<td><button form="' + fid + '" class="btn btn-sm" type="submit">Save</button></td></tr>';
+  }).join('');
+
+  const importRows = imports.map((i) => '<tr><td class="b">' + esc(i.store) + '</td><td class="l">' + esc(i.file_name) + '</td><td>' + esc(i.first_month ? monthLabel(i.first_month) + (i.last_month !== i.first_month ? ' to ' + monthLabel(i.last_month) : '') : '') + '</td>' +
+    '<td>' + money(i.total_cents, cur) + '</td><td>' + when(i.imported_at) + '</td>' +
+    '<td><form method="post" action="' + gameUrl(game, '/imports/' + i.id + '/delete') + '">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Remove</button></form></td></tr>').join('');
+
+  return layout(game.name, '<h1 class="h1">' + esc(game.name) + '</h1>' + notice(d.notice) +
+    '<div class="grid"><section class="panel"><h2>Revenue settings</h2><form method="post" action="' + gameUrl(game, '/settings') + '">' + hidden(csrf) +
+    '<div class="row"><label class="f">Steam\'s cut %<input class="input" name="steam_cut_pct" value="' + esc(s.steam_cut_pct) + '" inputmode="decimal" style="width:6rem"></label>' +
+    '<label class="f">USD to ' + esc(cur) + '<input class="input" name="usd_rate" value="' + esc(s.usd_rate) + '" inputmode="decimal" style="width:6rem"></label>' +
+    '<label class="f">First month<input class="input" name="start_month" value="' + esc(s.start_month) + '" placeholder="2026-01" style="width:7rem"></label></div>' +
+    '<div class="row" style="margin-top:var(--s-3)"><label class="f">Steam app IDs of this game (empty = all)<input class="input" name="apps" value="' + esc(s.apps) + '" placeholder="e.g. 480, 481" style="width:16rem"></label></div>' +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Save settings</button></p></form></section>' +
+    '<section class="panel"><h2>Import a sales report</h2><p class="muted">A CSV file from Steam, itch.io, Epic, a console store or a publisher. You pick the date and amount columns next, and see the monthly totals before anything is saved.</p>' +
+    '<form method="post" action="' + gameUrl(game, '/import') + '" enctype="multipart/form-data">' + hidden(csrf) +
+    '<div class="row"><label class="f">Store<input class="input" name="store" required maxlength="40" placeholder="e.g. itch.io" style="width:10rem"></label>' +
+    '<label class="f">CSV file (up to 5 MB)<input class="input" type="file" name="file" accept=".csv,.tsv,.txt,text/csv" required></label></div>' +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Upload and check</button></p></form></section></div>' +
+    (imports.length ? '<h2>Imported reports</h2><div class="wrap" style="margin-bottom:var(--s-6)"><table><tr><th>Store</th><th class="l">File</th><th>Months</th><th>Total</th><th>Imported</th><th></th></tr>' + importRows + '</table></div>' : '') +
+    '<h2>Revenue received</h2><p class="muted">Steam\'s net sales less Steam\'s cut, times the exchange rate, plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.</p>' +
+    (revenue.length ? '<div class="wrap"><table><tr><th>Month</th><th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th>' + (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>' + revRows + '</table></div>'
+      : '<p class="panel muted">No revenue yet. Connect Steam on the <a href="/studio/">Studio</a> page, import a sales report above, or type a month\'s amount once there are months.</p>') +
+    '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="' + gameUrl(game, '/team') + '">Team</a> page; their payouts follow from this revenue.</p>' +
+    '<section class="panel" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
+    '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
+    (games.length > 1 ? '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Delete this game</summary><form method="post" action="' + gameUrl(game, '/delete') + '" class="row" style="margin-top:var(--s-3)">' + hidden(csrf) +
+      '<p class="muted" style="margin:0;flex-basis:100%">Deletes ' + esc(game.name) + ' with its team, statements, imports and corrections. Steam sales stay with the studio. This can\'t be undone.</p>' +
+      '<label class="f">Type the game\'s name to confirm<input class="input" name="confirm" autocomplete="off" style="width:14rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete game</button></form></details>' : '') +
+    '</section>',
+  { studio, csrf, games, game, tab: 'revenue' });
+}
+
+/* ---------- Import: pick columns, preview, confirm ---------- */
+
+function importPage(d) {
+  const { studio, csrf, games, game, draft, parsed, guess, preview, currency } = d;
+  const opt = (v, label, sel) => '<option value="' + esc(v) + '"' + (String(sel) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>';
+  const colSelect = (name, sel, optional) => '<select class="input" name="' + name + '">' + (optional ? opt('', '(none)', sel) : '') + parsed.header.map((h, i) => opt(i, h || 'Column ' + (i + 1), sel)).join('') + '</select>';
+  const sample = parsed.rows.slice(0, 6);
+  const table = '<div class="wrap" style="margin:var(--s-3) 0 var(--s-5)"><table><tr>' + parsed.header.map((h) => '<th class="l">' + esc(h) + '</th>').join('') + '</tr>' +
+    sample.map((r) => '<tr>' + parsed.header.map((_, i) => '<td class="l">' + esc(r[i] == null ? '' : String(r[i]).slice(0, 60)) + '</td>').join('') + '</tr>').join('') + '</table></div>';
+  const g = guess;
+  const fields = '<div class="row"><label class="f">Date column' + colSelect('date_col', g.date_col) + '</label>' +
+    '<label class="f">Date format<select class="input" name="date_format">' + [['auto', 'Work it out'], ['ymd', '2026-08-31'], ['dmy', '31/08/2026 or 31.08.2026'], ['mdy', '08/31/2026']].map((o) => opt(o[0], o[1], g.date_format)).join('') + '</select></label>' +
+    '<label class="f">Amount column' + colSelect('amount_col', g.amount_col) + '</label></div>' +
+    '<div class="row" style="margin-top:var(--s-3)"><label class="f">Only rows where<span style="display:flex;gap:6px">' + colSelect('filter_col', g.filter_col, true) +
+    '<input class="input" name="filter_value" value="' + esc(g.filter_value || '') + '" placeholder="equals, e.g. My Game" maxlength="80" style="width:12rem"></span></label></div>' +
+    '<div class="row" style="margin-top:var(--s-3)"><label class="f">Amounts are in<input class="input" name="currency_note" value="' + esc(g.currency_note || '') + '" placeholder="e.g. USD" maxlength="8" style="width:6rem"></label>' +
+    '<label class="f">Rate to ' + esc(currency) + '<input class="input" name="rate" value="' + esc(g.rate) + '" inputmode="decimal" style="width:6rem"></label>' +
+    '<label class="f">Store\'s cut % still to take off<input class="input" name="cut" value="' + esc(g.cut) + '" inputmode="decimal" style="width:6rem"></label></div>' +
+    '<p class="muted" style="margin:var(--s-2) 0 0">If the report already shows what the store pays you, leave the cut at 0.</p>';
+  let previewHtml = '';
+  if (preview) {
+    previewHtml = '<section class="panel" style="margin-top:var(--s-5)"><h2>Monthly totals in ' + esc(currency) + '</h2>' +
+      '<p class="muted">' + preview.used + ' row(s) used' + (preview.skipped ? ', ' + preview.skipped + ' skipped (no readable date or amount, or filtered out)' : '') + '.</p>' +
+      (preview.overlap.length ? '<p class="notice warn">' + esc(game.name) + ' already has imports from ' + esc(draft.store) + ' for ' + preview.overlap.map(monthLabel).join(', ') + '. Importing again counts those months twice; remove the older import first if this one replaces it.</p>' : '') +
+      (preview.months.length ? '<div class="wrap"><table><tr><th>Month</th><th>Rows</th><th>Amount</th></tr>' + preview.months.map((m) => '<tr><td>' + monthLabel(m.month) + '</td><td>' + m.rows + '</td><td>' + money(m.cents, currency) + '</td></tr>').join('') +
+        '<tr class="total"><td>Total</td><td>' + preview.used + '</td><td>' + money(preview.total, currency) + '</td></tr></table></div>' +
+        '<form method="post" action="' + gameUrl(game, '/import/' + draft.id + '/confirm') + '" style="margin-top:var(--s-4)">' + hidden(csrf) +
+        ['date_col', 'date_format', 'amount_col', 'filter_col', 'filter_value', 'currency_note', 'rate', 'cut'].map((k) => '<input type="hidden" name="' + k + '" value="' + esc(g[k] == null ? '' : g[k]) + '">').join('') +
+        '<button class="btn btn-primary" type="submit">Import these ' + preview.months.length + ' month(s)</button></form>'
+        : '<p class="notice err">No rows could be read with these columns. Check the date and amount columns.</p>') + '</section>';
+  }
+  return layout('Import', '<p class="muted"><a href="' + gameUrl(game) + '">' + esc(game.name) + '</a> / Import</p><h1 class="h1">Import ' + esc(draft.store) + ' sales</h1>' +
+    '<p class="muted">' + esc(draft.file_name) + ' · ' + parsed.rows.length + ' row(s). Nothing is saved until you press Import.</p>' + notice(d.notice) + table +
+    '<form method="post" action="' + gameUrl(game, '/import/' + draft.id + '/preview') + '" class="panel">' + hidden(csrf) + fields +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Show monthly totals</button> <a class="muted" href="' + gameUrl(game) + '" style="margin-left:var(--s-3)">Cancel</a></p></form>' + previewHtml,
+  { studio, csrf, games, game, tab: 'revenue' });
+}
+
+/* ---------- History ---------- */
+
+function historyPage(d) {
+  const { studio, csrf, games, game, entries, gameNames } = d;
+  const rows = entries.map((e) => '<tr><td>' + when(e.at) + '</td><td class="l">' + (e.game_id == null ? '<span class="muted">Studio</span>' : esc(gameNames[e.game_id] || 'Deleted game')) + '</td>' +
+    '<td class="l b">' + esc(e.what) + '</td><td class="l">' + esc(e.detail) + '</td><td class="l muted">' + esc(e.who) + '</td></tr>').join('');
+  return layout('History', '<h1 class="h1">History' + (game ? ': ' + esc(game.name) : '') + '</h1>' +
+    '<p class="muted">Every change, newest first' + (game ? ', for this game and the whole studio' : '') + '. Entries can\'t be edited; they go only when you delete everything.</p>' +
+    (entries.length ? '<div class="wrap" style="margin-top:var(--s-4)"><table><tr><th>When</th><th class="l">Game</th><th class="l">What</th><th class="l">Details</th><th class="l">Who</th></tr>' + rows + '</table></div>'
+      : '<p class="panel muted" style="margin-top:var(--s-4)">Nothing yet.</p>') +
+    (d.more ? '<p style="margin-top:var(--s-4)"><a class="btn btn-sm" href="?before=' + Number(d.more) + '">Older</a></p>' : ''),
+  { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
+}
+
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };

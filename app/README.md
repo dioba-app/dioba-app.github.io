@@ -2,8 +2,10 @@
 
 The Dioba Sync web app from the plan, at **https://dioba.app/studio/**. Studios log in with an emailed link (no
 passwords), connect Steam, and see their monthly revenue. Every morning a timer downloads new and changed Steam sales.
-They add the people they pay, see everyone's payouts, review and send monthly statements, and mark them paid.
-Each collaborator gets a private link to their own statements.
+A studio can have several games, each with its own Steam app IDs, deal, team and statements. Studios without a
+Steam key (or with other stores) import sales reports as CSV files. They add the people they pay, see everyone's
+payouts, review and send monthly statements, and mark them paid. Each collaborator gets a private link to their own
+statements. A history page records every change.
 
 Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node 22.13 or newer).
 
@@ -52,7 +54,8 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
 
 ## Turn on the web app (once)
 
-1. **nginx**: the `/studio/` lines are in `server/dioba-api.nginx.conf`. Copy it again and reload:
+1. **nginx**: the `/studio/` lines are in `server/dioba-api.nginx.conf`. Copy it again and reload (also after an
+   update that changes it; the December 2026 games release raised the upload size to 6 MB for sales reports):
    `cp /var/www/dioba/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx`
 2. **Resend** (login and statement emails):
    - In Resend, add the domain `dioba.app` and add the DNS records it shows at your domain registrar. Wait until
@@ -63,10 +66,37 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
 3. **Invite a studio** (only invited studios can log in during the beta): `dioba-app add-studio "Studio" lead@studio.example`.
    They go to https://dioba.app/studio/, enter that email, and get a login link.
 
+## Games
+
+The studio page (`/studio/`) has the Steam connection, the list of games, the currency, the history and "Delete
+everything". Each game (`/studio/games/<id>`) has its own tabs: **Revenue**, **Team**, **Payouts and statements** and
+**History**. Steam sales belong to the studio; each game counts the sales of its own Steam app IDs (empty = all, which
+only makes sense with one game; the studio page warns about this). Up to 20 games; a studio always keeps at least
+one, and deleting a game needs its name typed.
+
+Databases from before games are upgraded when the app starts: each studio gets one game called "My game" with its
+old settings, and its revenue corrections and team move into it. Statements and links keep working.
+
+## Importing sales reports
+
+On a game's Revenue page: choose the store and a CSV file (up to 5 MB). Dioba reads comma, semicolon or tab separated
+files in UTF-8, UTF-16 or Latin-1, skips title lines above the header, and guesses the date and amount columns. The
+studio checks them, optionally keeps only rows where a column equals a value (e.g. one game in a publisher's report),
+sets the exchange rate and any store cut still to take off, and sees the monthly totals before pressing Import. Dates
+like 2026-08-31, 31/08/2026, 08/31/2026, 31.08.2026 and "Aug 2026" work; amounts like 1,234.56, 1.234,56, (3.20) and
+$12.50 too. A second import from the same store for the same months shows a warning, since it would count twice.
+Only the monthly totals are kept; the uploaded file is deleted on import (or after a day).
+
+## History
+
+Every change made in the web app is recorded with the time and the studio's login email: revenue settings and month
+corrections, imports, games, deals, people (with old and new values), private links, statements sent and payments
+marked. Entries are never edited; they're deleted only with "Delete everything".
+
 ## Team, payouts and statements
 
 - **Team** page: the amount to recoup first, and each person's share (of all revenue, or of revenue after
-  recoupment), cap, and flat pay (once upfront, or every month). Up to 50 people.
+  recoupment), cap, and flat pay (once upfront, or every month). Up to 50 people per game.
 - **Payouts** page: every month's payouts, worked out by `calculator/engine.js`, the free calculator's engine,
   unchanged (the install copies it to `/opt/dioba-app/lib/engine.js`).
 - A month's page shows each person's statement. The studio ticks "I checked these amounts" and presses Send:
@@ -77,8 +107,9 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
   hash to look it up, and encrypted so the studio can copy it. "Make a new link" stops the old one.
 
 In the web app a studio can connect Steam (the key is checked with Steam, then stored encrypted; the page shows this
-server's address for Steam's allowed list), press *Sync now*, set its currency, Steam's cut, exchange rate, first month
-and games, correct any month (other stores, the amount actually received), and delete everything.
+server's address for Steam's allowed list), press *Sync now*, set its currency and, per game, Steam's cut, exchange
+rate, first month and app IDs, correct any month (other stores, the amount actually received), and delete everything.
+The public page https://dioba.app/security.html explains all of this for studios.
 
 Security: login links work once for 15 minutes and are confirmed with a button (so email scanners can't use them);
 tokens and sessions are stored only as hashes; cookies are `HttpOnly`, `Secure`, `SameSite=Lax`; every form needs a
@@ -144,6 +175,11 @@ Reference: [Steamworks IPartnerFinancialsService](https://partner.steamgames.com
 
 `node tests/app_web.test.js`: login links (once only, through a button), unknown emails, CSRF and other-site forms,
 connecting a wrong and a right key, revenue with settings and overrides, rate limits, and delete everything.
+
+`node tests/app_games.test.js`: upgrading a database from before games, reading amounts, dates and CSV files in
+common formats, each game counting only its Steam apps and having its own team and statements, a CSV upload checked
+and imported into one game (with a filter, rate and cut, the overlap warning, and removal), uploads that are refused,
+the history (per game and per studio, never another studio's), and deleting games.
 
 `node tests/app_team.test.js`: the deal and team checks, payouts against the engine (recoupment, caps), another
 studio being unable to see or change anyone, sending (tick needed, private link, reply-to, nothing sent twice, a failed

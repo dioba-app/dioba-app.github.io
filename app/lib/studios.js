@@ -9,8 +9,11 @@ function addStudio(db, name, email) {
   name = String(name || '').trim(); email = String(email || '').trim().toLowerCase();
   if (!name) throw new Error('Give the studio a name.');
   if (!EMAIL.test(email)) throw new Error('That email address looks wrong.');
-  const r = db.prepare('INSERT INTO studios (name, email, created_at) VALUES (?, ?, ?)').run(name, email, now());
-  return Number(r.lastInsertRowid);
+  return tx(db, () => {
+    const id = Number(db.prepare('INSERT INTO studios (name, email, created_at) VALUES (?, ?, ?)').run(name, email, now()).lastInsertRowid);
+    db.prepare("INSERT INTO games (studio_id, name, created_at) VALUES (?, 'My game', ?)").run(id, now());   // every studio starts with one game
+    return id;
+  });
 }
 
 function listStudios(db) {

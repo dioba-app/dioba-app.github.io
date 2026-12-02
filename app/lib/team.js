@@ -1,6 +1,6 @@
 'use strict';
 /*
- * The people a studio pays, their rev-share terms, and the private link each one gets to their own statements.
+ * The people a game pays, their rev-share terms, and the private link each one gets to their own statements.
  * Every query is scoped to the studio, so one studio can never read or change another's people.
  */
 const crypto = require('node:crypto');
@@ -12,8 +12,8 @@ const MAX_MEMBERS = 50;
 const EMAIL = /^[^@\s<>"]{1,64}@[^@\s<>"]{1,255}\.[A-Za-z]{2,}$/;
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
-function list(db, studioId) {
-  return db.prepare('SELECT * FROM team_members WHERE studio_id = ? ORDER BY id').all(studioId);
+function list(db, gameId) {
+  return db.prepare('SELECT * FROM team_members WHERE game_id = ? ORDER BY id').all(Number(gameId));
 }
 
 function get(db, studioId, id) {
@@ -37,24 +37,34 @@ function fields(f) {
   };
 }
 
-function add(db, studioId, f) {
-  const v = fields(f);
-  if (db.prepare('SELECT COUNT(*) AS n FROM team_members WHERE studio_id = ?').get(studioId).n >= MAX_MEMBERS) throw new Error('A team can have up to ' + MAX_MEMBERS + ' people.');
-  const r = db.prepare(`INSERT INTO team_members (studio_id, name, role, email, share_pct, starts, cap_cents, flat_cents, flat_when, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(studioId, v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, now());
-  return Number(r.lastInsertRowid);
+/** A person's terms in words, for the history. */
+function describe(v) {
+  return [v.role, v.email || 'no email', v.share_pct + '% of ' + (v.starts === 'after' ? 'revenue after recoupment' : 'all revenue'),
+    v.cap_cents != null ? 'cap ' + (v.cap_cents / 100).toFixed(2) : '', v.flat_cents ? 'flat ' + (v.flat_cents / 100).toFixed(2) + (v.flat_when === 'monthly' ? ' every month' : ' once') : '']
+    .filter(Boolean).join(', ');
 }
 
-function update(db, studioId, id, f) {
+function add(db, game, f) {
   const v = fields(f);
-  const r = db.prepare(`UPDATE team_members SET name = ?, role = ?, email = ?, share_pct = ?, starts = ?, cap_cents = ?, flat_cents = ?, flat_when = ?
-    WHERE studio_id = ? AND id = ?`).run(v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, studioId, Number(id));
-  if (!r.changes) throw new Error('That person isn\'t on your team.');
+  if (db.prepare('SELECT COUNT(*) AS n FROM team_members WHERE game_id = ?').get(game.id).n >= MAX_MEMBERS) throw new Error('A game can have up to ' + MAX_MEMBERS + ' people.');
+  const r = db.prepare(`INSERT INTO team_members (studio_id, game_id, name, role, email, share_pct, starts, cap_cents, flat_cents, flat_when, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(game.studio_id, game.id, v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, now());
+  return { id: Number(r.lastInsertRowid), detail: describe(v) };
+}
+
+/** Saves a person's terms. Returns the list of what changed, for the history. */
+function update(db, member, f) {
+  const v = fields(f);
+  db.prepare(`UPDATE team_members SET name = ?, role = ?, email = ?, share_pct = ?, starts = ?, cap_cents = ?, flat_cents = ?, flat_when = ?
+    WHERE studio_id = ? AND id = ?`).run(v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, member.studio_id, member.id);
+  const label = { name: 'name', role: 'role', email: 'email', share_pct: 'share %', starts: 'share of', cap_cents: 'cap', flat_cents: 'flat pay', flat_when: 'flat pay is paid' };
+  const show = (k, x) => x == null || x === '' ? '(none)' : /cents/.test(k) ? (x / 100).toFixed(2) : k === 'starts' ? (x === 'after' ? 'after recoupment' : 'all revenue') : String(x);
+  return Object.keys(v).filter((k) => String(member[k] ?? '') !== String(v[k] ?? '')).map((k) => label[k] + ' ' + show(k, member[k]) + ' → ' + show(k, v[k]));
 }
 
 /** Removes a person, their sent statements and their link. */
-function remove(db, studioId, id) {
-  return Number(db.prepare('DELETE FROM team_members WHERE studio_id = ? AND id = ?').run(studioId, Number(id)).changes);
+function remove(db, member) {
+  return Number(db.prepare('DELETE FROM team_members WHERE studio_id = ? AND id = ?').run(member.studio_id, member.id).changes);
 }
 
 /** The person's private link token, created the first time it's needed. */
@@ -77,4 +87,4 @@ function byLink(db, token) {
   return db.prepare('SELECT * FROM team_members WHERE link_hash = ?').get(hash(token)) || null;
 }
 
-module.exports = { list, get, add, update, remove, linkToken, newLink, byLink, MAX_MEMBERS };
+module.exports = { list, get, add, update, remove, linkToken, newLink, byLink, describe, MAX_MEMBERS };

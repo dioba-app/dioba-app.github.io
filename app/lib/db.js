@@ -79,25 +79,40 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS studio_settings (
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
   currency TEXT NOT NULL DEFAULT '€',
+  -- The columns below were per studio before games existed; they're copied into the first game and no longer used
+  steam_cut_pct REAL NOT NULL DEFAULT 30,
+  usd_rate REAL NOT NULL DEFAULT 1,
+  start_month TEXT NOT NULL DEFAULT '',
+  apps TEXT NOT NULL DEFAULT '',
+  advance_cents INTEGER NOT NULL DEFAULT 0,
+  recoup_flat INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS games (
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  apps TEXT NOT NULL DEFAULT '',             -- Steam app IDs that belong to this game; empty = all of the studio's
   steam_cut_pct REAL NOT NULL DEFAULT 30,
   usd_rate REAL NOT NULL DEFAULT 1,          -- USD to the studio's currency, unless a month has its own
   start_month TEXT NOT NULL DEFAULT '',      -- YYYY-MM; sales before it are left out
-  apps TEXT NOT NULL DEFAULT '',             -- Steam app IDs to include; empty = all
-  advance_cents INTEGER NOT NULL DEFAULT 0,  -- amount the studio recoups first, in its currency
-  recoup_flat INTEGER NOT NULL DEFAULT 0     -- 1 = one-time flat fees are recouped too
+  advance_cents INTEGER NOT NULL DEFAULT 0,  -- amount recouped first, in the studio's currency
+  recoup_flat INTEGER NOT NULL DEFAULT 0,    -- 1 = one-time flat fees are recouped too
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS revenue_months (
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
   month TEXT NOT NULL,                       -- YYYY-MM
-  steam_cut_pct REAL,                        -- NULL = the studio's default
-  usd_rate REAL,                             -- NULL = the studio's default
-  other_cents INTEGER NOT NULL DEFAULT 0,    -- other stores, in the studio's currency
+  steam_cut_pct REAL,                        -- NULL = the game's default
+  usd_rate REAL,                             -- NULL = the game's default
+  other_cents INTEGER NOT NULL DEFAULT 0,    -- other stores typed by hand, in the studio's currency
   override_cents INTEGER,                    -- what actually reached the bank; NULL = calculated
-  PRIMARY KEY (studio_id, month)
+  PRIMARY KEY (game_id, month)
 );
 CREATE TABLE IF NOT EXISTS team_members (
   id INTEGER PRIMARY KEY,
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
@@ -110,7 +125,6 @@ CREATE TABLE IF NOT EXISTS team_members (
   link_enc TEXT,                             -- the same token, encrypted, so the studio can copy the link
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS team_by_studio ON team_members (studio_id);
 CREATE TABLE IF NOT EXISTS statements (
   member_id INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
@@ -123,24 +137,97 @@ CREATE TABLE IF NOT EXISTS statements (
   paid_method TEXT,
   PRIMARY KEY (member_id, month)
 );
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  store TEXT NOT NULL,                       -- e.g. "itch.io", "Steam (CSV)"
+  file_name TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  rows_used INTEGER NOT NULL,
+  total_cents INTEGER NOT NULL,              -- in the studio's currency, after the store's cut
+  settings TEXT NOT NULL                     -- JSON: columns, rate and cut used
+);
+CREATE TABLE IF NOT EXISTS import_drafts (    -- an uploaded file while the studio picks its columns; deleted after a day
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  store TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS import_months (
+  import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  cents INTEGER NOT NULL,
+  PRIMARY KEY (import_id, month)
+);
+CREATE TABLE IF NOT EXISTS history (
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  game_id INTEGER,                           -- NULL = the whole studio; kept as a plain number if the game is deleted
+  at TEXT NOT NULL,
+  who TEXT NOT NULL,                         -- the studio's login email, or "Dioba" for automatic changes
+  what TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
 `;
 
-// Columns added after the first release: added to databases that were created before them
-const ADDED_COLUMNS = [
-  ['studio_settings', 'advance_cents', 'INTEGER NOT NULL DEFAULT 0'],
-  ['studio_settings', 'recoup_flat', 'INTEGER NOT NULL DEFAULT 0']
-];
+// Indexes that use columns older databases only get from migrate()
+const INDEXES = `
+CREATE INDEX IF NOT EXISTS games_by_studio ON games (studio_id);
+CREATE INDEX IF NOT EXISTS team_by_game ON team_members (game_id);
+CREATE INDEX IF NOT EXISTS imports_by_game ON imports (game_id);
+CREATE INDEX IF NOT EXISTS history_by_studio ON history (studio_id, id);
+`;
 
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').all().map((c) => c.name);
+
+/** Brings a database made by an earlier release up to date. Safe to run every time. */
+function migrate(db) {
+  // Release 2 added the deal to studio_settings
+  for (const [col, type] of [['advance_cents', 'INTEGER NOT NULL DEFAULT 0'], ['recoup_flat', 'INTEGER NOT NULL DEFAULT 0']]) {
+    if (!columns(db, 'studio_settings').includes(col)) db.exec('ALTER TABLE studio_settings ADD COLUMN ' + col + ' ' + type);
+  }
+  const teamOld = !columns(db, 'team_members').includes('game_id');
+  const revenueOld = !columns(db, 'revenue_months').includes('game_id');
+  if (!teamOld && !revenueOld) return;
+  // Release 3 added games: each existing studio gets one game with its old settings, and its revenue and team move into it
+  tx(db, () => {
+    const studios = db.prepare('SELECT id FROM studios WHERE id NOT IN (SELECT studio_id FROM games)').all();
+    for (const st of studios) {
+      db.prepare('INSERT OR IGNORE INTO studio_settings (studio_id) VALUES (?)').run(st.id);
+      const s = db.prepare('SELECT * FROM studio_settings WHERE studio_id = ?').get(st.id);
+      db.prepare(`INSERT INTO games (studio_id, name, apps, steam_cut_pct, usd_rate, start_month, advance_cents, recoup_flat, created_at)
+        VALUES (?, 'My game', ?, ?, ?, ?, ?, ?, ?)`).run(st.id, s.apps, s.steam_cut_pct, s.usd_rate, s.start_month, s.advance_cents, s.recoup_flat, now());
+    }
+    const firstGame = '(SELECT MIN(id) FROM games WHERE games.studio_id = t.studio_id)';
+    if (teamOld) {
+      db.exec('ALTER TABLE team_members ADD COLUMN game_id INTEGER REFERENCES games(id) ON DELETE CASCADE');
+      db.exec('UPDATE team_members AS t SET game_id = ' + firstGame + ' WHERE game_id IS NULL');
+    }
+    if (revenueOld) {
+      db.exec(`CREATE TABLE revenue_months_v3 (
+        game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+        month TEXT NOT NULL, steam_cut_pct REAL, usd_rate REAL, other_cents INTEGER NOT NULL DEFAULT 0, override_cents INTEGER,
+        PRIMARY KEY (game_id, month))`);
+      db.exec('INSERT INTO revenue_months_v3 SELECT ' + firstGame + ', t.studio_id, t.month, t.steam_cut_pct, t.usd_rate, t.other_cents, t.override_cents FROM revenue_months AS t');
+      db.exec('DROP TABLE revenue_months');
+      db.exec('ALTER TABLE revenue_months_v3 RENAME TO revenue_months');
+    }
+  });
+}
 
 function open(file) {
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
-  for (const [table, col, type] of ADDED_COLUMNS) {
-    if (!db.prepare('PRAGMA table_info(' + table + ')').all().some((c) => c.name === col)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + col + ' ' + type);
-  }
+  migrate(db);
+  db.exec(INDEXES);
   return db;
 }
 

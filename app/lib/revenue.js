@@ -1,14 +1,9 @@
 'use strict';
 /*
- * Monthly revenue a studio actually received: Steam's net sales (USD), less Steam's cut, times the
- * exchange rate, plus other stores, unless the studio typed the amount that reached the bank.
- * Amounts in the studio's currency are whole cents.
+ * Monthly revenue a game actually brought in: its Steam net sales (USD), less Steam's cut, times the exchange
+ * rate, plus imported store reports and other stores typed by hand, unless the studio typed the amount that
+ * reached the bank. Amounts in the studio's currency are whole cents.
  */
-
-function settings(db, studioId) {
-  db.prepare('INSERT OR IGNORE INTO studio_settings (studio_id) VALUES (?)').run(studioId);
-  return db.prepare('SELECT * FROM studio_settings WHERE studio_id = ?').get(studioId);
-}
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -19,28 +14,53 @@ function num(v, { min = -Infinity, max = Infinity } = {}) {
   if (!Number.isFinite(n) || n < min || n > max) throw new Error('"' + String(v).slice(0, 20) + '" is not a valid number here.');
   return n;
 }
-const cents = (v) => { const n = num(v); return n == null ? null : Math.round(n * 100); };
+const cents = (v) => { const n = num(v, { min: -1e10, max: 1e10 }); return n == null ? null : Math.round(n * 100); };
 
-function saveSettings(db, studioId, f) {
-  const cur = settings(db, studioId);
-  const start = String(f.start_month || '').trim();
-  if (start && !MONTH.test(start)) throw new Error('First month must look like 2026-01.');
-  const apps = String(f.apps || '').split(/[\s,;]+/).filter(Boolean);
-  if (apps.some((a) => !/^\d{1,10}$/.test(a))) throw new Error('Steam app IDs are numbers, separated by commas.');
-  db.prepare('UPDATE studio_settings SET currency = ?, steam_cut_pct = ?, usd_rate = ?, start_month = ?, apps = ? WHERE studio_id = ?').run(
-    (String(f.currency || '').trim() || cur.currency).slice(0, 4),
-    num(f.steam_cut_pct, { min: 0, max: 100 }) ?? cur.steam_cut_pct,
-    num(f.usd_rate, { min: 0.0001, max: 100000 }) ?? cur.usd_rate,
-    start, apps.join(', '), studioId);
+function currency(db, studioId) {
+  db.prepare('INSERT OR IGNORE INTO studio_settings (studio_id) VALUES (?)').run(studioId);
+  return db.prepare('SELECT currency FROM studio_settings WHERE studio_id = ?').get(studioId).currency;
 }
 
-function saveMonth(db, studioId, month, f) {
+/** A game's settings plus the studio's currency. */
+function settings(db, game) {
+  return Object.assign({}, game, { currency: currency(db, game.studio_id) });
+}
+
+function appList(s) { return String(s || '').split(/[\s,;]+/).filter(Boolean); }
+
+/** Saves a game's revenue settings (and the studio's currency). Returns a list of what changed, for the history. */
+function saveSettings(db, game, f) {
+  const cur = settings(db, game);
+  const start = String(f.start_month || '').trim();
+  if (start && !MONTH.test(start)) throw new Error('First month must look like 2026-01.');
+  const apps = appList(f.apps);
+  if (apps.some((a) => !/^\d{1,10}$/.test(a))) throw new Error('Steam app IDs are numbers, separated by commas.');
+  const next = {
+    currency: (String(f.currency || '').trim() || cur.currency).slice(0, 4),
+    steam_cut_pct: num(f.steam_cut_pct, { min: 0, max: 100 }) ?? cur.steam_cut_pct,
+    usd_rate: num(f.usd_rate, { min: 0.0001, max: 100000 }) ?? cur.usd_rate,
+    start_month: start, apps: apps.join(', ')
+  };
+  db.prepare('UPDATE studio_settings SET currency = ? WHERE studio_id = ?').run(next.currency, game.studio_id);
+  db.prepare('UPDATE games SET steam_cut_pct = ?, usd_rate = ?, start_month = ?, apps = ? WHERE id = ? AND studio_id = ?')
+    .run(next.steam_cut_pct, next.usd_rate, next.start_month, next.apps, game.id, game.studio_id);
+  return Object.keys(next).filter((k) => String(cur[k]) !== String(next[k])).map((k) => k + ': ' + (cur[k] === '' ? '(empty)' : cur[k]) + ' → ' + (next[k] === '' ? '(empty)' : next[k]));
+}
+
+/** Saves one month's corrections. Returns a description of the change, or '' if nothing changed. */
+function saveMonth(db, game, month, f) {
   if (!MONTH.test(String(month))) throw new Error('Unknown month.');
-  db.prepare(`INSERT INTO revenue_months (studio_id, month, steam_cut_pct, usd_rate, other_cents, override_cents) VALUES (?,?,?,?,?,?)
-    ON CONFLICT(studio_id, month) DO UPDATE SET steam_cut_pct = excluded.steam_cut_pct, usd_rate = excluded.usd_rate,
+  const before = db.prepare('SELECT * FROM revenue_months WHERE game_id = ? AND month = ?').get(game.id, month) || {};
+  const next = { steam_cut_pct: num(f.steam_cut_pct, { min: 0, max: 100 }), usd_rate: num(f.usd_rate, { min: 0.0001, max: 100000 }),
+    other_cents: cents(f.other) ?? 0, override_cents: cents(f.override) };
+  db.prepare(`INSERT INTO revenue_months (game_id, studio_id, month, steam_cut_pct, usd_rate, other_cents, override_cents) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(game_id, month) DO UPDATE SET steam_cut_pct = excluded.steam_cut_pct, usd_rate = excluded.usd_rate,
     other_cents = excluded.other_cents, override_cents = excluded.override_cents`).run(
-    studioId, month, num(f.steam_cut_pct, { min: 0, max: 100 }), num(f.usd_rate, { min: 0.0001, max: 100000 }),
-    cents(f.other) ?? 0, cents(f.override));
+    game.id, game.studio_id, month, next.steam_cut_pct, next.usd_rate, next.other_cents, next.override_cents);
+  const show = (k, v) => v == null ? 'default' : /cents/.test(k) ? (v / 100).toFixed(2) : String(v);
+  const label = { steam_cut_pct: 'Steam\'s cut %', usd_rate: 'rate', other_cents: 'other stores', override_cents: 'actually received' };
+  return Object.keys(next).filter((k) => (before[k] ?? (k === 'other_cents' ? 0 : null)) !== next[k])
+    .map((k) => label[k] + ' ' + show(k, before[k] ?? (k === 'other_cents' ? 0 : null)) + ' → ' + show(k, next[k])).join(', ');
 }
 
 function monthRange(from, to) {
@@ -54,15 +74,17 @@ function monthRange(from, to) {
   return out;
 }
 
-/** Revenue rows from the first month (or the studio's start month) to the latest month with data. */
-function rows(db, studioId) {
-  const s = settings(db, studioId);
-  const apps = s.apps.split(/[\s,;]+/).filter(Boolean);
+/** Revenue rows from the first month (or the game's start month) to the latest month with data. */
+function rows(db, game) {
+  const s = settings(db, game);
+  const apps = appList(s.apps);
   const steamRows = db.prepare(`SELECT substr(date, 1, 7) AS month, SUM(net_usd4) AS net FROM sales WHERE studio_id = ?
-    ${apps.length ? 'AND appid IN (' + apps.map(() => '?').join(',') + ')' : ''} GROUP BY month`).all(studioId, ...apps);
+    ${apps.length ? 'AND appid IN (' + apps.map(() => '?').join(',') + ')' : ''} GROUP BY month`).all(game.studio_id, ...apps);
   const steam = Object.fromEntries(steamRows.map((r) => [r.month, Number(r.net) / 10000]));
-  const typed = Object.fromEntries(db.prepare('SELECT * FROM revenue_months WHERE studio_id = ?').all(studioId).map((r) => [r.month, r]));
-  const months = Object.keys(steam).concat(Object.keys(typed).filter((m) => typed[m].other_cents || typed[m].override_cents != null)).sort();
+  const typed = Object.fromEntries(db.prepare('SELECT * FROM revenue_months WHERE game_id = ?').all(game.id).map((r) => [r.month, r]));
+  const imported = Object.fromEntries(db.prepare(`SELECT m.month, SUM(m.cents) AS cents FROM import_months m JOIN imports i ON i.id = m.import_id
+    WHERE i.game_id = ? GROUP BY m.month`).all(game.id).map((r) => [r.month, Number(r.cents)]));
+  const months = Object.keys(steam).concat(Object.keys(imported), Object.keys(typed).filter((m) => typed[m].other_cents || typed[m].override_cents != null)).sort();
   if (!months.length) return [];
   const first = s.start_month || months[0];
   const last = months[months.length - 1];
@@ -74,13 +96,14 @@ function rows(db, studioId) {
     const steamUsd = steam[month] || 0;
     const steamPayoutCents = Math.round(steamUsd * (1 - cut / 100) * rate * 100);
     const other = t.other_cents || 0;
+    const importCents = imported[month] || 0;
     const override = t.override_cents ?? null;
     return {
       month, steamUsd, cut, rate, cutIsDefault: t.steam_cut_pct == null, rateIsDefault: t.usd_rate == null,
-      steamPayoutCents, otherCents: other, overrideCents: override,
-      receivedCents: override != null ? override : steamPayoutCents + other
+      steamPayoutCents, importCents, otherCents: other, overrideCents: override,
+      receivedCents: override != null ? override : steamPayoutCents + importCents + other
     };
   });
 }
 
-module.exports = { settings, saveSettings, saveMonth, rows, monthRange, num };
+module.exports = { currency, settings, saveSettings, saveMonth, rows, monthRange, num, appList, MONTH };

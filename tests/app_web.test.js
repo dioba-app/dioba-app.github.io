@@ -16,6 +16,8 @@ secretLib.createSecretFile(path.join(tmp, 'secret.key'));
 const secret = secretLib.loadSecret(path.join(tmp, 'secret.key'));
 const db = open(path.join(tmp, 'web.db'));
 const studioId = studios.addStudio(db, 'Moth <Games>', 'lead@moth.example');
+const gameId = db.prepare('SELECT id FROM games WHERE studio_id = ?').get(studioId).id;
+const GAME = '/studio/games/' + gameId;
 
 const mails = [];
 const steamDays = { '2026/07/15': [{ id: 1, rec: { line_item_type: 'Package', primary_appid: 480, packageid: 1, net_sales_usd: '2000.0000', net_units_sold: 100 } }],
@@ -83,9 +85,9 @@ test('a login link works once, through a button, and sets a secure session cooki
 });
 
 test('forms need the CSRF token and must come from this site', async () => {
-  let r = await req('POST', '/studio/settings', { cookie, form: { currency: '$' } });
+  let r = await req('POST', GAME + '/settings', { cookie, form: { currency: '$' } });
   assert.strictEqual(r.status, 403);
-  r = await req('POST', '/studio/settings', { cookie, form: { csrf, currency: '$' }, headers: { Origin: 'https://evil.example' } });
+  r = await req('POST', GAME + '/settings', { cookie, form: { csrf, currency: '$' }, headers: { Origin: 'https://evil.example' } });
   assert.strictEqual(r.status, 403);
 });
 
@@ -96,23 +98,24 @@ test('a wrong key is refused and not saved; the right key connects and syncs', a
   r = await req('POST', '/studio/steam/key', { cookie, form: { csrf, key: KEY } });
   assert.match(decodeURIComponent(r.headers.location), /Steam is connected/);
   for (let i = 0; i < 50 && !db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'ok'").get(studioId); i++) await wait(20);
-  const dash = await req('GET', '/studio/', { cookie });
+  const home = await req('GET', '/studio/', { cookie });
+  assert.match(home.body, /Key ending in <code>6789<\/code>/);
+  assert.ok(!home.body.includes(KEY));
+  const dash = await req('GET', GAME, { cookie });
   assert.match(dash.body, /Jul 2026/); assert.match(dash.body, /Aug 2026/);
   assert.match(dash.body, /€1,400\.00/);                  // 2000 USD less 30%, rate 1
-  assert.match(dash.body, /Key ending in <code>6789<\/code>/);
-  assert.ok(!dash.body.includes(KEY));
 });
 
 test('settings and a month override change the revenue', async () => {
-  await req('POST', '/studio/settings', { cookie, form: { csrf, currency: '€', steam_cut_pct: '30', usd_rate: '0.9', start_month: '', apps: '' } });
-  await req('POST', '/studio/revenue/2026-08', { cookie, form: { csrf, steam_cut_pct: '', usd_rate: '', other: '150', override: '' } });
-  let dash = await req('GET', '/studio/', { cookie });
+  await req('POST', GAME + '/settings', { cookie, form: { csrf, currency: '€', steam_cut_pct: '30', usd_rate: '0.9', start_month: '', apps: '' } });
+  await req('POST', GAME + '/revenue/2026-08', { cookie, form: { csrf, steam_cut_pct: '', usd_rate: '', other: '150', override: '' } });
+  let dash = await req('GET', GAME, { cookie });
   assert.match(dash.body, /€1,260\.00/);                  // July: 2000 x 0.7 x 0.9
   assert.match(dash.body, /€3,300\.00/);                  // August: 5000 x 0.7 x 0.9 + 150
-  await req('POST', '/studio/revenue/2026-08', { cookie, form: { csrf, other: '150', override: '3,250.50' } });
-  dash = await req('GET', '/studio/', { cookie });
+  await req('POST', GAME + '/revenue/2026-08', { cookie, form: { csrf, other: '150', override: '3,250.50' } });
+  dash = await req('GET', GAME, { cookie });
   assert.match(dash.body, /€3,250\.50/);
-  const bad = await req('POST', '/studio/settings', { cookie, form: { csrf, steam_cut_pct: '150' } });
+  const bad = await req('POST', GAME + '/settings', { cookie, form: { csrf, steam_cut_pct: '150' } });
   assert.match(decodeURIComponent(bad.headers.location), /err=/);
 });
 
@@ -128,7 +131,7 @@ test('delete everything needs DELETE typed, then removes the studio and logs out
   r = await req('POST', '/studio/delete', { cookie, form: { csrf, confirm: 'DELETE' } });
   assert.match(r.body, /Everything is deleted/);
   assert.ok(!db.prepare('SELECT 1 FROM studios WHERE id = ?').get(studioId));
-  for (const t of ['steam_keys', 'sales', 'sessions', 'login_tokens', 'studio_settings', 'revenue_months']) {
+  for (const t of ['steam_keys', 'sales', 'sessions', 'login_tokens', 'studio_settings', 'revenue_months', 'games', 'history']) {
     assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM ' + t).get().n, 0, t);
   }
   r = await req('GET', '/studio/', { cookie });
