@@ -63,26 +63,26 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
    - Create an API key with *Sending access*.
    - On the server: `nano /etc/dioba-app/app.env`, put the key after `RESEND_API_KEY=`, save, then
      `systemctl restart dioba-studio`.
-3. **Make yourself an admin** (once): your own studio account needs to exist first, then
-   `dioba-app make-admin you@example.com`. Log in at https://dioba.app/studio/login and open **Admin** at the top.
-4. **Invite studios** (only invited studios can log in during the beta) on the Admin page, or with
-   `dioba-app add-studio "Studio" lead@studio.example`. They go to https://dioba.app/studio/, enter that email, and get a
-   login link.
+3. **Invite studios** (only invited studios can log in during the beta) under *Dioba Sync accounts* on
+   https://dioba.app/admin, or with `dioba-app add-studio "Studio" lead@studio.example`. They go to
+   https://dioba.app/studio/, enter that email, and get a login link.
 
-## The admin page (/studio/admin)
+## Accounts on dioba.app/admin
 
-Only accounts marked with `dioba-app make-admin` can open it (`dioba-app remove-admin` takes it away); for everyone
-else it doesn't exist. On it:
+The admin page of the sign-ups API (`server/`, behind its admin password) has a *Dioba Sync accounts* section. It
+reaches this app through `http://127.0.0.1:8790/internal/`, which nginx never forwards and which only answers with the
+token in `/etc/dioba-app/bridge.token` (made by `install-app.sh`, copied to `/etc/dioba-api/bridge.token` for the API).
+On it:
 
 - **Add an account**: a studio name and email. Tick *Email them an invite* to send a welcome email whose login button
   works once, for 3 days.
 - **Test accounts**: the email is optional (one like `test-1-ab12@example.com` is made up), and *Fill it with a sample
   game* adds six months of revenue, an amount to recoup and three people with different deals. The sample people's
-  statements go to your own email, so sending them can be tried for real.
+  statements go to the email in *Sample statements go to* (empty: they have no email, so nothing can be sent).
 - **Login link** next to an account: a one-time link (60 minutes) to open that account. Open it in a private window,
-  or you're logged out of your admin account.
+  so you stay logged in to your own account in your normal window.
 - **Delete**: test accounts with one button (or all at once); real accounts only after typing their email.
-- Everything done on the page is listed under *Recent admin actions*.
+- Everything done there is listed under *Recent account actions*.
 
 ## Games
 
@@ -191,9 +191,10 @@ Reference: [Steamworks IPartnerFinancialsService](https://partner.steamgames.com
 
 ## Tests
 
-`node tests/app_admin.test.js`: the admin page hidden from everyone else, adding real and test accounts (made-up
-emails, duplicates), sample data that adds up, invites whose link lasts 3 days, login links, nothing emailed to
-made-up addresses, deleting (confirmations, never your own account, all test accounts) and older databases.
+`node tests/app_admin.test.js`: /internal/ refused without the token or through nginx, adding real and test accounts
+(made-up emails, duplicates), sample data that adds up, invites whose link lasts 3 days, login links, nothing emailed to
+made-up addresses, deleting (confirmations, all test accounts) and older databases. `python3 tests/api_test.py` also
+runs this app to test the admin page's buttons end to end.
 
 `node tests/app_web.test.js`: login links (once only, through a button), unknown emails, CSRF and other-site forms,
 connecting a wrong and a right key, revenue with settings and overrides, rate limits, and delete everything.

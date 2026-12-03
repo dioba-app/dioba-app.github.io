@@ -120,10 +120,11 @@
   .scroll-hint { display: none; font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-2) 0 0; }
   @media print {
     @page { margin: 18mm; }
-    body { background: #fff; }
-    body * { visibility: hidden; }
-    #stPaper, #stPaper * { visibility: visible; }
-    #stPaper { position: absolute; left: 0; top: 0; width: 100%; max-width: none; border: none; padding: 0; }
+    html, body { background: #fff; min-height: 0; height: auto; }
+    /* Print only the statement. display:none (not visibility) so the rest of the page takes no space: no blank pages. */
+    body > *:not(.container), .container > *:not(main), main > *:not(#statement), #statement > *:not(#stPaper) { display: none !important; }
+    .container, main, #statement { margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; max-width: none !important; background: none !important; }
+    #stPaper { width: 100%; max-width: none; border: none; padding: 0; break-inside: avoid; }
     .st-split div { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
@@ -198,7 +199,7 @@
       <div class="row-actions"><button class="btn btn-sm" id="csv" type="button">Download CSV</button></div>
     </section>
 
-    <section class="card step" aria-labelledby="st-h">
+    <section class="card step" id="statement" aria-labelledby="st-h">
       <div class="step-head"><span class="step-num" aria-hidden="true">5</span><h2 class="h3" id="st-h">Statements</h2></div>
       <p class="hint">Pick a person and a month, then save it as a PDF and send it to them.</p>
       <div class="st-pickers">

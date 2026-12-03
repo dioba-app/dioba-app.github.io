@@ -10,8 +10,7 @@ CREATE TABLE IF NOT EXISTS studios (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
-  is_admin INTEGER NOT NULL DEFAULT 0,       -- 1 = can open /studio/admin (set with: dioba-app make-admin email)
-  is_test INTEGER NOT NULL DEFAULT 0         -- 1 = a test account made on the admin page
+  is_test INTEGER NOT NULL DEFAULT 0         -- 1 = a test account made on dioba.app/admin
 );
 CREATE TABLE IF NOT EXISTS steam_keys (
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
@@ -174,7 +173,7 @@ CREATE TABLE IF NOT EXISTS history (
   what TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS admin_events (     -- what admins did on the admin page
+CREATE TABLE IF NOT EXISTS admin_events (     -- what was done to accounts from dioba.app/admin
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,
   who TEXT NOT NULL,
@@ -195,10 +194,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
-  // Release 4 added admins and test accounts
-  for (const col of ['is_admin', 'is_test']) {
-    if (!columns(db, 'studios').includes(col)) db.exec('ALTER TABLE studios ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT 0');
-  }
+  // Release 4 added test accounts
+  if (!columns(db, 'studios').includes('is_test')) db.exec('ALTER TABLE studios ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0');
   // Release 2 added the deal to studio_settings
   for (const [col, type] of [['advance_cents', 'INTEGER NOT NULL DEFAULT 0'], ['recoup_flat', 'INTEGER NOT NULL DEFAULT 0']]) {
     if (!columns(db, 'studio_settings').includes(col)) db.exec('ALTER TABLE studio_settings ADD COLUMN ' + col + ' ' + type);

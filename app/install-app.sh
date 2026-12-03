@@ -43,6 +43,18 @@ fi
 chown root:dioba-app /etc/dioba-app/secret.key
 chmod 640 /etc/dioba-app/secret.key
 
+# The token that lets the admin page (dioba.app/admin) manage Dioba Sync accounts through 127.0.0.1. Created once.
+if [ ! -f /etc/dioba-app/bridge.token ]; then
+  umask 077
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > /etc/dioba-app/bridge.token
+fi
+chown root:dioba-app /etc/dioba-app/bridge.token
+chmod 640 /etc/dioba-app/bridge.token
+if id dioba-api >/dev/null 2>&1; then   # the admin page's copy
+  install -d -o root -g dioba-api -m 750 /etc/dioba-api
+  install -o root -g dioba-api -m 640 /etc/dioba-app/bridge.token /etc/dioba-api/bridge.token
+fi
+
 # Settings for the web app: the Resend key goes here. Created once with placeholders; never overwritten.
 if [ ! -f /etc/dioba-app/app.env ]; then
   cat > /etc/dioba-app/app.env <<'ENV'
@@ -120,7 +132,6 @@ cat <<'TXT'
 
 Try it:
   dioba-app add-studio "Studio name" lead@studio.example
-  dioba-app make-admin lead@studio.example     (that login can then open https://dioba.app/studio/admin)
   dioba-app set-key 1          (paste the Financial Web API key; it's checked with Steam, then saved encrypted)
   dioba-app sync 1
   dioba-app report 1

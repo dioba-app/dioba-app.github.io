@@ -67,6 +67,10 @@ The install step replaces the program and restarts it; the database stays. The n
 - **Founding spot reservations** and **Google Sheet requests**, newest first, with **Delete** (for GDPR erasure requests).
 - **Download sign-ups (CSV)**.
 - **Import from Google Forms**: upload a responses CSV (Google Forms > Responses > Download responses). Columns are found from the question titles, original dates are kept, and people already in the database are never overwritten, so importing twice is safe. Answers that don't match a known column go into the note.
+- **Dioba Sync accounts**: add beta and test accounts for the web app (a test account can get a sample game, six
+  months of revenue and three people), get a one-time **Login link** to try an account in a private window, email an
+  invite, and delete accounts. These live in the web app's database; see `app/README.md`. If the section says it isn't
+  connected, run `sh /var/www/dioba/app/install-app.sh` as root.
 - **Dioba Sync licences**: create a key (`DIOBA-XXXX-XXXX-XXXX-XXXX`), revoke or restore it, and see how many sheets use it and when it last checked in.
 
 Ten wrong passwords from one address lock it out for 15 minutes. Admin forms carry a token, so other sites can't submit them.

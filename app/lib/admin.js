@@ -1,8 +1,8 @@
 'use strict';
 /*
- * The admin page (/studio/admin): Dioba's own people add beta and test accounts, fill a test account with
- * sample data, get a login link for it, and delete accounts. Only studios with is_admin = 1 can use it
- * (set on the server with: dioba-app make-admin you@example.com). Every action is written to admin_events.
+ * Account tools for the admin page at dioba.app/admin (server/dioba_api.py, behind its admin password): add beta and
+ * test accounts, fill a test account with sample data, get a login link for it, and delete accounts. The admin page
+ * calls them through /internal/ on this app (see server.js). Every action is written to admin_events.
  */
 const { tx, now } = require('./db');
 const studios = require('./studios');
@@ -16,13 +16,9 @@ const TEST_LINK_MINUTES = 60;     // a login link shown on the admin page
 /** Addresses that can't receive email: made-up test addresses. Nothing is emailed to them. */
 const noMail = (email) => /@(example\.(com|org|net)|[^@]*\.(test|invalid|example|localhost))$/i.test(String(email || ''));
 
-function isAdmin(db, studioId) {
-  return !!db.prepare('SELECT 1 FROM studios WHERE id = ? AND is_admin = 1').get(studioId);
-}
-
 /** Every account with what it has done so far, newest first. */
 function list(db) {
-  return db.prepare(`SELECT st.id, st.name, st.email, st.created_at, st.is_admin, st.is_test, k.key_hint, s.last_ok_at, s.last_error,
+  return db.prepare(`SELECT st.id, st.name, st.email, st.created_at, st.is_test, k.key_hint, s.last_ok_at, s.last_error,
       (SELECT COUNT(*) FROM games WHERE studio_id = st.id) AS games,
       (SELECT COUNT(*) FROM team_members WHERE studio_id = st.id) AS people,
       (SELECT COUNT(*) FROM statements WHERE studio_id = st.id) AS statements,
@@ -64,7 +60,7 @@ function lastMonths(n, from = new Date()) {
 
 /**
  * Fills an account with a sample game: six months of revenue, an amount to recoup and three people with
- * different deals. The people's statements go to peopleEmail (the admin), so sending them can be tried for real.
+ * different deals. The people's statements go to peopleEmail (optional: yours), so sending them can be tried for real.
  */
 function sampleData(db, studioId, peopleEmail, from = new Date()) {
   return tx(db, () => {
@@ -89,12 +85,7 @@ function remove(db, id) {
 
 /** Deletes every test account. Returns how many. */
 function removeTests(db) {
-  return Number(db.prepare('DELETE FROM studios WHERE is_test = 1 AND is_admin = 0').run().changes);
-}
-
-/** Gives or takes away admin rights (from the command line only). */
-function setAdmin(db, email, on = true) {
-  return Number(db.prepare('UPDATE studios SET is_admin = ? WHERE email = ?').run(on ? 1 : 0, String(email || '').trim().toLowerCase()).changes);
+  return Number(db.prepare('DELETE FROM studios WHERE is_test = 1').run().changes);
 }
 
 function log(db, who, what) {
@@ -105,4 +96,4 @@ function events(db, limit = 30) {
   return db.prepare('SELECT * FROM admin_events ORDER BY id DESC LIMIT ?').all(limit);
 }
 
-module.exports = { isAdmin, list, get, add, sampleData, remove, removeTests, setAdmin, log, events, noMail, lastMonths, INVITE_HOURS, TEST_LINK_MINUTES };
+module.exports = { list, get, add, sampleData, remove, removeTests, log, events, noMail, lastMonths, INVITE_HOURS, TEST_LINK_MINUTES };

@@ -62,16 +62,6 @@ const STYLE = `
   .checklist li.done .tick { background: var(--primary); border-color: var(--primary); }
   .checklist li.done > span:last-child { color: var(--ink-soft); text-decoration: line-through; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .checks { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-4); font-size: var(--t-small); }
-  .checks label { display: block; padding-left: 26px; text-indent: -26px; }
-  .checks input { margin: 0 8px 0 0; vertical-align: -2px; }
-  .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-  .acts form { margin: 0; }
-  .btn-quiet-danger { color: var(--error); }
-  details.del summary { cursor: pointer; color: var(--error); font-size: var(--t-small); padding: 6px 4px; }
-  details.del form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-  .linkbox { border-color: var(--primary); }
-  .site-nav .nav-admin { font-size: var(--t-small); font-weight: 600; }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
 `;
 
@@ -81,7 +71,7 @@ const STYLE = `
  */
 function layout(title, body, opts = {}) {
   const nav = opts.studio
-    ? '<nav class="site-nav" aria-label="Account">' + (opts.studio.is_admin ? '<a class="nav-link nav-admin" href="/studio/admin"' + (opts.admin ? ' aria-current="page"' : '') + '>Admin</a>' : '') + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.is_test ? '<span class="pill warn" title="Made on the admin page for testing">Test account</span>' : '') +
+    ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
   let top = '';

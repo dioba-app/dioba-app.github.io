@@ -24,6 +24,12 @@ if ! id dioba-api >/dev/null 2>&1; then
   echo "Created system user dioba-api"
 fi
 
+# The admin page manages Dioba Sync accounts with the token app/install-app.sh made
+if [ -f /etc/dioba-app/bridge.token ]; then
+  install -d -o root -g dioba-api -m 750 /etc/dioba-api
+  install -o root -g dioba-api -m 640 /etc/dioba-app/bridge.token /etc/dioba-api/bridge.token
+fi
+
 install -d -m 755 /opt/dioba-api
 install -m 644 "$HERE/dioba_api.py" /opt/dioba-api/dioba_api.py
 install -m 644 "$HERE/dioba-api.service" /etc/systemd/system/dioba-api.service

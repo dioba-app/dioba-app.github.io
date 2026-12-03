@@ -15,6 +15,10 @@ Routes
   GET  /admin                 private admin page (password)
   GET  /admin/export.csv      sign-ups as CSV (password)
   POST /admin/...             delete a sign-up, create / revoke / restore a licence (password + form token)
+  POST /admin/accounts/...    Dioba Sync accounts: add (test) accounts, login links, invites, delete
+
+The Dioba Sync accounts live in the web app (app/, port 8790). This page reaches them through the app's /internal/
+address on 127.0.0.1, with the shared token in /etc/dioba-api/bridge.token (made by app/install-app.sh).
 
 --static DIR also serves the website's files (for local testing; in production nginx serves them).
 """
@@ -38,7 +42,9 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.parse
+import urllib.request
 from contextlib import contextmanager
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,6 +58,8 @@ PAY99 = ('yes', 'maybe', 'no')
 ON_STEAM = ('yes', 'soon', 'no')
 PLANS = ('founding', 'indie', 'studio', 'publisher')
 KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O or 1/I
+APP_URL = os.environ.get('DIOBA_APP_URL', 'http://127.0.0.1:8790')
+BRIDGE_TOKEN_FILE = os.environ.get('DIOBA_BRIDGE_TOKEN_FILE', '/etc/dioba-api/bridge.token')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS signups (
@@ -400,13 +408,117 @@ def google_forms_rows(text, kind):
     return out, skipped
 
 
+# ---------------------------------------------------------------- Dioba Sync accounts
+
+class AccountsError(Exception):
+    pass
+
+
+class Accounts:
+    """Talks to the Dioba Sync web app's /internal/ address, which only answers this server with the shared token."""
+
+    def __init__(self, url=APP_URL, token=None, token_file=BRIDGE_TOKEN_FILE):
+        self.url, self._token, self.token_file = url.rstrip('/'), token, token_file
+
+    def token(self):
+        if self._token:
+            return self._token
+        try:
+            with open(self.token_file, encoding='utf-8') as fh:
+                return fh.read().strip()
+        except OSError:
+            return ''
+
+    def call(self, method, path, data=None):
+        token = self.token()
+        if not token:
+            raise AccountsError('Not connected to the web app yet. On the server, as root, run: sh /var/www/dioba/app/install-app.sh')
+        body = json.dumps(data or {}).encode() if method == 'POST' else None
+        req = urllib.request.Request(self.url + path, data=body, method=method,
+                                     headers={'X-Dioba-Bridge': token, 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.loads(r.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read().decode('utf-8')).get('error')
+            except Exception:
+                msg = None
+            if e.code == 404 and not msg or msg == 'Not found':
+                raise AccountsError('The web app refused the connection. On the server, as root, run: sh /var/www/dioba/app/install-app.sh')
+            raise AccountsError(msg or 'The web app answered with an error (%d).' % e.code)
+        except (urllib.error.URLError, OSError, ValueError):
+            raise AccountsError("The Dioba Sync web app isn't answering. On the server: systemctl status dioba-studio")
+
+    def overview(self):
+        """The accounts and recent actions, or an error message to show instead."""
+        try:
+            return self.call('GET', '/internal/accounts')
+        except AccountsError as e:
+            return str(e)
+
+
+def accounts_section(data, token, shown=None):
+    """The "Dioba Sync accounts" part of the admin page."""
+    t = '<input type="hidden" name="token" value="%s">' % esc(token)
+    head = ('<h2 id="accounts">Dioba Sync accounts</h2>'
+            '<p class="sub">Accounts for the web app (<a href="/studio/login">dioba.app/studio</a>). To try it as a studio: add a test account '
+            'with sample data, press <b>Login link</b> next to it, and open the link in a private window.</p>')
+    if shown:
+        head += ('<div class="linkbox"><b>Login link for %s</b><input class="input" readonly value="%s" aria-label="Login link" onclick="this.select()">'
+                 '<span class="small">Open it in a private window. It works once, for %d minutes.</span></div>'
+                 % (esc(shown['name']), esc(shown['link']), int(shown.get('minutes') or 60)))
+    if isinstance(data, str):
+        return head + '<p class="notice warn" role="status">%s</p>' % esc(data)
+    accounts, events = data.get('accounts', []), data.get('events', [])
+
+    def act(a, what, label, confirm=''):
+        return ('<form method="post" action="/admin/accounts/%s"%s>%s<input type="hidden" name="id" value="%d">'
+                '<button class="link%s" type="submit">%s</button></form>'
+                % (what, (' onsubmit="return confirm(\'%s\')"' % esc(confirm)) if confirm else '', t, int(a['id']),
+                   ' danger' if what == 'delete' else '', esc(label)))
+
+    def delete(a):
+        if a.get('is_test'):
+            return act(a, 'delete', 'Delete', 'Delete this test account and everything in it?')
+        return ('<details class="del"><summary>Delete…</summary><form method="post" action="/admin/accounts/delete">%s'
+                '<input type="hidden" name="id" value="%d"><input class="input" name="confirm" placeholder="Type %s" aria-label="Type the email to confirm" autocomplete="off" required>'
+                '<button class="link danger" type="submit">Delete account</button></form></details>' % (t, int(a['id']), esc(a['email'])))
+
+    def day(v):
+        return esc((v or '')[:10]) or '<span class="dim">never</span>'
+
+    rows = ''.join(
+        '<tr><td><b>%s</b>%s<div class="dim">%s</div></td><td>%s</td><td>%s</td><td class="n">%s / %s / %s</td><td>%s</td><td><div class="acts">%s%s%s</div></td></tr>'
+        % (esc(a['name']), ' <span class="pill">Test</span>' if a.get('is_test') else '', esc(a['email']), day(a.get('created_at')), day(a.get('last_login')),
+           int(a.get('games') or 0), int(a.get('people') or 0), int(a.get('statements') or 0),
+           ('Error' if a.get('last_error') else 'Key …' + esc(a['key_hint'])) if a.get('key_hint') else '<span class="dim">No key</span>',
+           act(a, 'link', 'Login link'), act(a, 'invite', 'Send invite') if a.get('can_mail') else '', delete(a)) for a in accounts
+    ) or '<tr><td colspan="6" class="empty">No accounts yet.</td></tr>'
+    tests = sum(1 for a in accounts if a.get('is_test'))
+    form = ('<form class="new" method="post" action="/admin/accounts/add">%s'
+            '<label>Studio name<input class="input" name="name" required maxlength="80" placeholder="e.g. Moth Games"></label>'
+            '<label>Email (optional for a test account)<input class="input" name="email" type="email" maxlength="254"></label>'
+            '<label>Sample statements go to (optional)<input class="input" name="sample_email" type="email" maxlength="254" placeholder="your email"></label>'
+            '<span class="checks"><label class="chk"><input type="checkbox" name="test" value="1" checked> Test account</label>'
+            '<label class="chk"><input type="checkbox" name="sample" value="1" checked> Sample game, 6 months of revenue, 3 people</label>'
+            '<label class="chk"><input type="checkbox" name="invite" value="1"> Email them an invite</label></span>'
+            '<button class="btn btn-primary btn-sm" type="submit">Add account</button></form>' % t)
+    bulk = ('<form method="post" action="/admin/accounts/delete-tests" onsubmit="return confirm(\'Delete all %d test accounts and everything in them?\')" style="margin-top:var(--s-3)">%s'
+            '<button class="link danger" type="submit">Delete all %d test account%s</button></form>' % (tests, t, tests, '' if tests == 1 else 's')) if tests else ''
+    log = ('<details style="margin-top:var(--s-3)"><summary class="small">Recent account actions</summary><div class="wrap" style="margin-top:var(--s-2)"><table>%s</table></div></details>'
+           % ''.join('<tr><td>%s</td><td>%s</td></tr>' % (esc((e.get('at') or '')[:16].replace('T', ' ')), esc(e.get('what'))) for e in events)) if events else ''
+    return (head + form + '<div class="wrap"><table><tr><th>Studio</th><th>Created</th><th>Last login</th><th>Games / people / sent</th><th>Steam</th><th></th></tr>'
+            + rows + '</table></div>' + bulk + log)
+
+
 # ---------------------------------------------------------------- admin page
 
 def esc(v):
     return html.escape('' if v is None else str(v), quote=True)
 
 
-def admin_page(store, token, notice=''):
+def admin_page(store, token, notice='', accounts='', shown=None, warn=False):
     g = store.gate()
     res, sheet, lic = store.signups('reserve'), store.signups('sheet'), store.licences()
 
@@ -479,12 +591,19 @@ def admin_page(store, token, notice=''):
  form{margin:0} .new{display:flex;flex-wrap:wrap;gap:var(--s-3);align-items:flex-end;margin-bottom:var(--s-4)}
  .new label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--ink-soft)}
  .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-4);flex-wrap:wrap}
+ .notice.warn{background:#FBEFE7;border-color:#EFC9AF}
+ .pill{display:inline-block;font-size:.72rem;font-weight:700;padding:1px 8px;border-radius:999px;background:#FBEFE7;color:#8A4B1F;vertical-align:1px}
+ .dim{color:var(--ink-soft);font-size:.82rem} .acts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:flex-start}
+ .checks{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);flex-basis:100%%} .new label.chk{flex-direction:row;align-items:center;gap:6px;font-weight:400;color:var(--ink);font-size:.88rem}
+ details.del summary{cursor:pointer;color:var(--error)} details.del form{display:flex;flex-direction:column;gap:6px;margin-top:6px} details.del .input{min-width:14rem;padding:6px 8px;font-size:.85rem}
+ .linkbox{display:flex;flex-direction:column;gap:6px;border:1px solid var(--primary);border-radius:var(--r-md);padding:var(--s-3) var(--s-4);margin:0 0 var(--s-4);background:var(--surface)} .linkbox .input{width:100%%}
  textarea.emails{width:100%%;min-width:16rem;font:inherit;font-size:.82rem;border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;resize:vertical;color:var(--ink-soft)}
 </style></head><body><div class="container">
 <header class="site-header"><a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a><span class="small">Admin</span></header>
 <main>
-<div class="top"><h1 class="h1">Admin</h1><span style="display:flex;gap:var(--s-2);flex-wrap:wrap"><a class="btn btn-sm" href="/studio/admin">Dioba Sync accounts</a><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></span></div>
+<div class="top"><h1 class="h1">Admin</h1><span style="display:flex;gap:var(--s-2);flex-wrap:wrap"><a class="btn btn-sm" href="#accounts">Dioba Sync accounts</a><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></span></div>
 %(notice)s
+%(accounts)s
 <h2>Gate: "Yes" to €99 a year</h2>
 <p class="sub">From the plan: start charging only when every check passes. This page counts the first one.</p>
 <div class="wrap"><table><tr><th>Check</th><th>Now</th><th>Target</th><th></th></tr>
@@ -521,7 +640,8 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
 <label>Note<input class="input" name="note"></label><button class="btn btn-primary btn-sm" type="submit">Create licence</button></form>
 <div class="wrap"><table><tr><th>Key</th><th>Email</th><th>Studio</th><th>Plan</th><th>Status</th><th>Expires</th><th>Sheets</th><th>Last check</th><th></th></tr>%(lic)s</table></div>
 </main></div></body></html>""" % {
-        'notice': ('<p class="notice" role="status">%s</p>' % esc(notice)) if notice else '',
+        'notice': ('<p class="notice%s" role="status">%s</p>' % (' warn' if warn else '', esc(notice))) if notice else '',
+        'accounts': accounts_section(accounts, token, shown),
         'gate1': gate_row('"Yes" answers', g['yes'], '10', g['yes'] >= 10),
         'gate2': gate_row('Different studios among them', g['studios'], '7', g['studios'] >= 7),
         'total': g['reservations'], 'maybe': g['maybe'], 'steam': g['on_steam'], 'sheet': g['sheet'],
@@ -565,6 +685,7 @@ class App:
         self.licence_limit = RateLimit(120, 3600)    # licence checks per IP per hour
         self.login_fail = RateLimit(10, 900)         # wrong admin passwords per IP per 15 minutes
         self.secret = store.get_setting('secret').encode()
+        self.accounts = Accounts()
 
     def form_token(self):
         return hmac.new(self.secret, b'admin-form', hashlib.sha256).hexdigest()
@@ -695,7 +816,7 @@ def make_handler(app):
                               q.get('n', ['0'])[0], q.get('dup', ['0'])[0], q.get('skip', ['0'])[0]),
                           'deleted': 'The answers were deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
                           'revoked': 'The licence is revoked.', 'restored': 'The licence is active again.'}.get(q.get('done', [''])[0], '')
-                return self.send(HTTPStatus.OK, admin_page(app.store, app.form_token(), notice), 'text/html; charset=utf-8', self.admin_headers())
+                return self.admin_render(notice)
             if path == '/admin/export.csv':
                 if not self.admin_ok():
                     return
@@ -744,6 +865,33 @@ def make_handler(app):
                 return self.json(400, {'valid': False, 'reason': 'bad_request'})
             self.json(200, app.store.check_licence(key, sheet))
 
+        def admin_render(self, notice='', shown=None, warn=False):
+            overview = app.accounts.overview()
+            if warn and overview == notice:   # the same problem: say it once, in the accounts section
+                notice = ''
+            page = admin_page(app.store, app.form_token(), notice, overview, shown, warn)
+            return self.send(HTTPStatus.OK, page, 'text/html; charset=utf-8', self.admin_headers())
+
+        def accounts_post(self, path, f):
+            """The Dioba Sync account buttons. The page is shown again straight away (no redirect), so login links never go in a URL."""
+            what = path[len('/admin/accounts/'):]
+            try:
+                if what == 'add':
+                    r = app.accounts.call('POST', '/internal/accounts', {
+                        'name': clean(f.get('name'), 80), 'email': clean(f.get('email'), 254), 'sample_email': clean(f.get('sample_email'), 254),
+                        'test': bool(f.get('test')), 'sample': bool(f.get('sample')), 'invite': bool(f.get('invite'))})
+                    return self.admin_render(r.get('message', 'Done.'))
+                if what == 'delete-tests':
+                    return self.admin_render(app.accounts.call('POST', '/internal/tests/delete').get('message', 'Done.'))
+                if what in ('link', 'invite', 'delete') and re.match(r'^\d{1,9}$', f.get('id', '')):
+                    r = app.accounts.call('POST', '/internal/accounts/%s/%s' % (f['id'], what), {'confirm': f.get('confirm', '')})
+                    if what == 'link':
+                        return self.admin_render('', shown=r)
+                    return self.admin_render(r.get('message', 'Done.'))
+            except AccountsError as e:
+                return self.admin_render(str(e), warn=True)
+            return self.fail(404, 'The link may be old or mistyped.', '/admin')
+
         def admin_post(self, path):
             if not self.admin_ok():
                 return
@@ -757,6 +905,8 @@ def make_handler(app):
                 rows, skipped = google_forms_rows(f.get('csv', ''), kind)
                 added = sum(1 for s, t in rows if app.store.import_signup(s, t))
                 return self.redirect('/admin?done=imported&n=%d&dup=%d&skip=%d' % (added, len(rows) - added, skipped))
+            if path.startswith('/admin/accounts/'):
+                return self.accounts_post(path, f)
             if path == '/admin/signups/delete':
                 app.store.delete_signup(int(f.get('id') or 0))
                 return self.redirect('/admin?done=deleted')

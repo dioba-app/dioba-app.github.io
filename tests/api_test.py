@@ -3,9 +3,13 @@ import base64
 import json
 import os
 import re
+import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -318,6 +322,63 @@ class ApiTest(unittest.TestCase):
         self.assertFalse(dioba_api.verify_password('secret-password-2', h))
         self.assertFalse(dioba_api.verify_password('x', 'garbage'))
 
+
+    # ------------------------------------------------------------ Dioba Sync accounts (needs Node.js)
+
+    def test_40_accounts_without_the_web_app_show_what_to_do(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        auth = 'admin:correct horse battery'
+        self.app.accounts = dioba_api.Accounts('http://127.0.0.1:9', token_file=os.path.join(self.tmp.name, 'none'))
+        body = self.req('GET', '/admin', auth=auth)[1]
+        self.assertIn('Dioba Sync accounts', body)
+        self.assertIn('install-app.sh', body)
+        self.app.accounts = dioba_api.Accounts('http://127.0.0.1:9', token='x' * 64)
+        body = self.req('POST', '/admin/accounts/add', data={'token': self.app.form_token(), 'name': 'X', 'test': '1'}, auth=auth)[1]
+        self.assertIn('answering', body)
+        self.assertEqual(body.count('answering'), 1)
+        self.assertEqual(self.req('POST', '/admin/accounts/add', data={'name': 'X', 'test': '1'}, auth=auth)[0], 403)
+
+    def test_41_accounts_end_to_end_with_the_web_app(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('Node.js is not installed')
+        tmp, token = self.tmp.name, 'a' * 64
+        with open(os.path.join(tmp, 'secret.key'), 'w') as fh:
+            fh.write('c' * 64)
+        with socket.socket() as so:
+            so.bind(('127.0.0.1', 0))
+            port = so.getsockname()[1]
+        env = dict(os.environ, PORT=str(port), BASE_URL='http://localhost:%d' % port, DIOBA_APP_DB=os.path.join(tmp, 'app.db'),
+                   DIOBA_APP_SECRET_FILE=os.path.join(tmp, 'secret.key'), DIOBA_BRIDGE_TOKEN=token, DIOBA_DEV_MAIL='1')
+        proc = subprocess.Popen([node, '--disable-warning=ExperimentalWarning', os.path.join(SITE, 'app', 'server.js')], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    urllib.request.urlopen('http://127.0.0.1:%d/studio/health' % port, timeout=1).read()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            self.app.accounts = dioba_api.Accounts('http://127.0.0.1:%d' % port, token=token)
+            self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+            auth, tok = 'admin:correct horse battery', self.app.form_token()
+            s, body, _ = self.req('POST', '/admin/accounts/add', data={'token': tok, 'name': 'Moth <Test>', 'test': '1', 'sample': '1'}, auth=auth)
+            self.assertEqual(s, 200)
+            self.assertIn('Added Moth &lt;Test&gt;', body)
+            self.assertIn('Sample data added', body)
+            aid = re.search(r'name="id" value="(\d+)"', body).group(1)
+            body = self.req('POST', '/admin/accounts/link', data={'token': tok, 'id': aid}, auth=auth)[1]
+            self.assertIn('Login link for Moth &lt;Test&gt;', body)
+            link = html_unescape(re.search(r'value="(http://localhost:%d/studio/auth\?token=[^"]+)"' % port, body).group(1))
+            self.assertIn('/studio/auth?token=', link)
+            body = self.req('POST', '/admin/accounts/add', data={'token': tok, 'name': 'Bad', 'email': 'not-an-email'}, auth=auth)[1]
+            self.assertIn('notice warn', body)
+            body = self.req('POST', '/admin/accounts/delete-tests', data={'token': tok}, auth=auth)[1]
+            self.assertIn('Deleted 1 test account.', body)
+            self.assertIn('No accounts yet.', body)
+        finally:
+            proc.terminate()
+            proc.wait(10)
 
 if __name__ == '__main__':
     unittest.main(verbosity=1)

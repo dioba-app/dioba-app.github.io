@@ -12,7 +12,8 @@
  * Pages: /studio/ (the studio: Steam, games, currency, history, delete everything) and, per game,
  * /studio/games/<id> (revenue and imports), /team, /payouts, /payouts/<month>, /history.
  * /studio/s/<token> is a collaborator's private statements page.
- * /studio/admin is the admin page (accounts for the beta), for studios marked as admins.
+ * /internal/... is for the account tools on dioba.app/admin (the Python admin page) only: nginx never forwards it,
+ * and every call needs the shared token from /etc/dioba-app/bridge.token. See lib/admin.js.
  */
 const http = require('node:http');
 const { open } = require('./lib/db');
@@ -32,7 +33,8 @@ const imports = require('./lib/imports');
 const history = require('./lib/history');
 const emails = require('./lib/emails');
 const admin = require('./lib/admin');
-const pa = require('./lib/pages-admin');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
@@ -91,7 +93,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   };
   const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
-  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_admin, is_test FROM studios WHERE id = ?').get(sess.studioId);
+  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_test FROM studios WHERE id = ?').get(sess.studioId);
   const notFound = (res, sess) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
 
   function startSync(studioId) {
@@ -131,15 +133,74 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   /** Whether a studio uses Steam (a key, or synced sales): decides whether Steam's columns and settings show. */
   const usesSteam = (studioId) => !!db.prepare('SELECT 1 FROM steam_keys WHERE studio_id = ?').get(studioId) || !!db.prepare('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1').get(studioId);
 
-  function adminView(res, sess, n, shown) {
-    return html(res, 200, pa.adminPage({ studio: studioOf(sess), csrf: sess.csrf, accounts: admin.list(db), events: admin.events(db), notice: n, shown,
-      noMail: admin.noMail, inviteHours: admin.INVITE_HOURS }));
+  /** Emails an account its beta invite with a long-lived login link. */
+  async function sendInvite(account) {
+    const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, account.id, admin.INVITE_HOURS * 60);
+    await send(Object.assign({ to: account.email }, emails.invite({ studio: account, link, hours: admin.INVITE_HOURS })));
   }
 
-  /** Emails an account its beta invite with a long-lived login link. Replies go to the admin who sent it. */
-  async function sendInvite(account, from) {
-    const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, account.id, admin.INVITE_HOURS * 60);
-    await send(Object.assign({ to: account.email, replyTo: from.email }, emails.invite({ studio: account, link, hours: admin.INVITE_HOURS })));
+  /** The shared token for /internal/: from the config (tests) or the token file (the server). Empty = switched off. */
+  function bridgeToken() {
+    if (config.bridgeToken) return config.bridgeToken;
+    try { return fs.readFileSync(config.bridgeTokenFile, 'utf8').trim(); } catch (e) { return ''; }
+  }
+
+  /**
+   * The account tools for dioba.app/admin, as JSON. Only reachable from this server (nginx doesn't forward /internal/,
+   * and anything that came through nginx carries X-Real-IP), and only with the shared token.
+   */
+  async function bridge(req, res, p) {
+    const json = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+    const token = bridgeToken(), given = String(req.headers['x-dioba-bridge'] || '');
+    const ok = token.length >= 32 && given.length === token.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
+    if (!ok || req.headers['x-real-ip'] || req.headers['x-forwarded-for']) return json(404, { error: 'Not found' });
+    const who = 'dioba.app/admin';
+    if (req.method === 'GET' && p === '/internal/accounts') {
+      return json(200, { accounts: admin.list(db).map((a) => Object.assign({}, a, { can_mail: !admin.noMail(a.email) })), events: admin.events(db, 15) });
+    }
+    if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+    let f;
+    try { f = JSON.parse((await raw(req, MAX_BODY)).toString('utf8') || '{}'); } catch (e) { return json(400, { error: 'That request was not readable.' }); }
+    const fail = (msg) => json(400, { error: msg });
+    if (p === '/internal/accounts') {
+      let a;
+      try { a = admin.add(db, f); } catch (e) { return fail(e.message); }
+      const done = ['Added ' + a.name + ' (' + a.email + ')' + (a.is_test ? ' as a test account' : '') + '.'];
+      if (f.sample) { admin.sampleData(db, a.id, String(f.sample_email || '').trim().toLowerCase()); done.push('Sample data added.'); }
+      admin.log(db, who, 'Added ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')' + (f.sample ? ' with sample data' : ''));
+      if (f.invite) {
+        if (admin.noMail(a.email)) done.push('No invite sent: ' + a.email + " can't receive email. Use Login link.");
+        else {
+          try { await sendInvite(a); done.push('Invite emailed.'); admin.log(db, who, 'Invite emailed to ' + a.email); }
+          catch (e) { log.error('Invite email failed: ' + e.message); done.push('The invite email failed: try Send invite again.'); }
+        }
+      }
+      return json(200, { message: done.join(' '), id: a.id });
+    }
+    if (p === '/internal/tests/delete') {
+      const n = admin.removeTests(db);
+      admin.log(db, who, 'Deleted ' + n + ' test account(s)');
+      return json(200, { message: 'Deleted ' + n + ' test account' + (n === 1 ? '' : 's') + '.' });
+    }
+    const am = p.match(/^\/internal\/accounts\/(\d+)\/(link|invite|delete)$/);
+    if (!am) return json(404, { error: 'Not found' });
+    const a = admin.get(db, am[1]);
+    if (!a) return fail("That account doesn't exist any more.");
+    if (am[2] === 'link') {
+      const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, a.id, admin.TEST_LINK_MINUTES);
+      admin.log(db, who, 'Made a login link for ' + a.name + ' (' + a.email + ')');
+      return json(200, { name: a.name, link, minutes: admin.TEST_LINK_MINUTES });
+    }
+    if (am[2] === 'invite') {
+      if (admin.noMail(a.email)) return fail(a.email + " can't receive email. Use Login link instead.");
+      try { await sendInvite(a); } catch (e) { log.error('Invite email failed: ' + e.message); return fail('The invite email failed. Try again in a minute.'); }
+      admin.log(db, who, 'Invite emailed to ' + a.email);
+      return json(200, { message: 'Invite emailed to ' + a.email + '.' });
+    }
+    if (!a.is_test && String(f.confirm || '').trim().toLowerCase() !== a.email) return fail("Type the account's email exactly to delete a real account.");
+    admin.remove(db, a.id);
+    admin.log(db, who, 'Deleted ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')');
+    return json(200, { message: 'Deleted ' + a.name + '.' });
   }
 
   function importView(res, sess, game, draft, f, notice) {
@@ -160,6 +221,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     const p = url.pathname.replace(/\/+$/, '') || '/';
     try {
       if (p === '/studio/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+      if (p.startsWith('/internal/')) return await bridge(req, res, p);
       const sess = auth.session(db, cookies(req)[COOKIE]);
       const gm = p.match(/^\/studio\/games\/(\d+)(\/.*)?$/);
 
@@ -175,7 +237,6 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         }
         if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
-        if (p === '/studio/admin') return studio.is_admin ? adminView(res, sess, noticeOf(url)) : notFound(res, sess);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
         if (p === '/studio/history') {
           const entries = history.list(db, studio.id, { before: url.searchParams.get('before') });
@@ -252,51 +313,6 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (p === '/studio/logout') {
         auth.logout(db, cookies(req)[COOKIE]);
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
-      }
-      if (p.startsWith('/studio/admin/')) {
-        if (!studio.is_admin) return notFound(res, sess);
-        const back = '/studio/admin';
-        if (p === '/studio/admin/accounts') {
-          let a;
-          try { a = admin.add(db, f); } catch (e) { return flash(res, e.message, true, back); }
-          const done = ['Added ' + a.name + ' (' + a.email + ')' + (a.is_test ? ' as a test account' : '') + '.'];
-          if (f.sample) { admin.sampleData(db, a.id, studio.email); done.push('Sample data added.'); }
-          admin.log(db, who, 'Added ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')' + (f.sample ? ' with sample data' : ''));
-          if (f.invite) {
-            if (admin.noMail(a.email)) done.push('No invite sent: ' + a.email + " can't receive email. Use Login link.");
-            else {
-              try { await sendInvite(a, studio); done.push('Invite emailed.'); admin.log(db, who, 'Invite emailed to ' + a.email); }
-              catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, done.join(' ') + ' The invite email failed: try Send invite again.', true, back); }
-            }
-          }
-          return flash(res, done.join(' '), false, back);
-        }
-        if (p === '/studio/admin/tests/delete') {
-          if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true, back);
-          const n = admin.removeTests(db);
-          admin.log(db, who, 'Deleted ' + n + ' test account(s)');
-          return flash(res, 'Deleted ' + n + ' test account' + (n === 1 ? '' : 's') + '.', false, back);
-        }
-        const am = p.match(/^\/studio\/admin\/accounts\/(\d+)\/(link|invite|delete)$/);
-        const a = am && admin.get(db, am[1]);
-        if (!a) return flash(res, "That account doesn't exist any more.", true, back);
-        if (am[2] === 'link') {
-          if (a.id === studio.id) return flash(res, "That's your own account.", true, back);
-          const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, a.id, admin.TEST_LINK_MINUTES);
-          admin.log(db, who, 'Made a login link for ' + a.name + ' (' + a.email + ')');
-          return adminView(res, sess, null, { name: a.name, link, minutes: admin.TEST_LINK_MINUTES });
-        }
-        if (am[2] === 'invite') {
-          if (admin.noMail(a.email)) return flash(res, a.email + " can't receive email. Use Login link instead.", true, back);
-          try { await sendInvite(a, studio); } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'The invite email failed. Try again in a minute.', true, back); }
-          admin.log(db, who, 'Invite emailed to ' + a.email);
-          return flash(res, 'Invite emailed to ' + a.email + '.', false, back);
-        }
-        if (a.id === studio.id) return flash(res, "You can't delete your own account here.", true, back);
-        if (!a.is_test && String(f.confirm || '').trim().toLowerCase() !== a.email) return flash(res, "Type the account's email exactly to confirm.", true, back);
-        admin.remove(db, a.id);
-        admin.log(db, who, 'Deleted ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')');
-        return flash(res, 'Deleted ' + a.name + '.', false, back);
       }
       if (p === '/studio/steam/key') {
         const key = String(f.key || '').trim();
@@ -474,7 +490,8 @@ function configFromEnv(env = process.env) {
     port: Number(env.PORT || 8790), baseUrl: (env.BASE_URL || 'http://localhost:8790').replace(/\/+$/, ''),
     serverIp: env.SERVER_IP || '', resendKey: env.RESEND_API_KEY || '', mailFrom: env.MAIL_FROM || 'Dioba <login@dioba.app>',
     replyTo: env.MAIL_REPLY_TO || 'hello@dioba.app', devMail: env.DIOBA_DEV_MAIL === '1',
-    db: env.DIOBA_APP_DB || '/var/lib/dioba-app/dioba-app.db', secretFile: env.DIOBA_APP_SECRET_FILE || '/etc/dioba-app/secret.key'
+    db: env.DIOBA_APP_DB || '/var/lib/dioba-app/dioba-app.db', secretFile: env.DIOBA_APP_SECRET_FILE || '/etc/dioba-app/secret.key',
+    bridgeTokenFile: env.DIOBA_BRIDGE_TOKEN_FILE || '/etc/dioba-app/bridge.token', bridgeToken: env.DIOBA_BRIDGE_TOKEN || ''
   };
 }
 
