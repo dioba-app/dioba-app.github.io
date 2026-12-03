@@ -10,6 +10,7 @@
 const { now } = require('./db');
 const revenue = require('./revenue');
 const team = require('./team');
+const emails = require('./emails');
 
 let Engine;
 try { Engine = require('./engine'); } catch (e) { Engine = require('../../calculator/engine'); }
@@ -84,19 +85,9 @@ async function sendMonth(db, secret, game, month, { baseUrl, send, studio }) {
     const token = team.linkToken(db, secret, p.member);
     const link = baseUrl + '/studio/s/' + token;
     const amount = money(p.statement.total, p.statement.currency);
-    const label = game.name + ', ' + monthLabel(month);
     try {
-      await send({
-        to: p.member.email, replyTo: studio.email,
-        subject: studio.name + ': your statement for ' + label,
-        text: 'Hi ' + p.member.name + ',\n\n' + studio.name + ' sent your revenue-share statement for ' + label + ': ' + amount + '.' +
-          (p.changed ? ' This replaces the statement sent earlier for that month.' : '') +
-          '\n\nSee it, and all your statements, here:\n' + link + '\n\nThe link is private to you. Questions about the numbers? Reply to this email to reach ' + studio.name + '.\n\nSent with Dioba (dioba.app)',
-        html: '<p>Hi ' + esc(p.member.name) + ',</p><p>' + esc(studio.name) + ' sent your revenue-share statement for ' + esc(label) + ': <b>' + esc(amount) + '</b>.' +
-          (p.changed ? ' This replaces the statement sent earlier for that month.' : '') + '</p>' +
-          '<p><a href="' + esc(link) + '">See your statements</a></p><p>The link is private to you. Questions about the numbers? Reply to this email to reach ' + esc(studio.name) + '.</p>' +
-          '<p style="color:#5A6477;font-size:13px">Sent with Dioba (dioba.app)</p>'
-      });
+      await send(Object.assign({ to: p.member.email, replyTo: studio.email },
+        emails.statement({ studio, member: p.member, game: game.name, month, s: p.statement, link, changed: p.changed })));
     } catch (e) { out.failed.push(p.member.name); continue; }
     db.prepare(`INSERT INTO statements (member_id, studio_id, month, total_cents, detail, sent_at, sent_to) VALUES (?,?,?,?,?,?,?)
       ON CONFLICT(member_id, month) DO UPDATE SET total_cents = excluded.total_cents, detail = excluded.detail, sent_at = excluded.sent_at, sent_to = excluded.sent_to`)

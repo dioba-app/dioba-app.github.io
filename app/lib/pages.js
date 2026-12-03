@@ -55,6 +55,13 @@ const STYLE = `
   td select { min-height: 34px; }
   td input.m { width: 11rem; text-align: left; } td input.n { width: 8rem; text-align: left; }
   .total td { font-weight: 700; border-top: 2px solid var(--line); }
+  .start { margin: var(--s-5) 0 0; }
+  .checklist { list-style: none; margin: 0; padding: 0; }
+  .checklist li { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2) 0; }
+  .checklist .tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; margin-top: 1px; }
+  .checklist li.done .tick { background: var(--primary); border-color: var(--primary); }
+  .checklist li.done > span:last-child { color: var(--ink-soft); text-decoration: line-through; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
 `;
 
@@ -140,7 +147,15 @@ function homePage(d) {
     (g.apps ? esc(g.apps.split(/,\s*/).map((a) => appNames[a] ? appNames[a] + ' (' + a + ')' : a).join(', ')) : several ? '<span class="pill warn">All Steam apps: set this game\'s app IDs</span>' : '<span class="muted">All Steam apps</span>') + '</td>' +
     '<td><a href="' + gameUrl(g, '/team') + '">Team</a> · <a href="' + gameUrl(g, '/payouts') + '">Payouts</a></td></tr>').join('');
   const apps = Object.keys(appNames);
-  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.email) + '</p>' + notice(d.notice) +
+  // Getting started: shown until the first statements are sent
+  const p = d.progress || {}, first = games[0];
+  const step = (done, text) => '<li class="' + (done ? 'done' : '') + '"><span class="tick" aria-hidden="true">' + (done ? '✓' : '') + '</span><span>' + text + (done ? ' <span class="sr">(done)</span>' : '') + '</span></li>';
+  const start = p.sent ? '' : '<section class="panel start"><h2>Getting started</h2><ol class="checklist">' +
+    step(p.revenue, 'Add revenue: <a href="' + gameUrl(first) + '">type a month, import a sales report</a>, or connect Steam below') +
+    step(p.team, 'Add the people you pay and their deal on the <a href="' + gameUrl(first, '/team') + '">Team</a> page') +
+    step(false, 'Check a month on <a href="' + gameUrl(first, '/payouts') + '">Payouts and statements</a> and send the statements') +
+    '</ol></section>';
+  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.email) + '</p>' + notice(d.notice) + start +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
     '<section class="panel"><h2>Games</h2><div class="wrap"><table><tr><th>Game</th><th class="l">Steam apps</th><th></th></tr>' + gameRows + '</table></div>' +
     (several && games.some((g) => !g.apps) ? '<p class="muted" style="margin-top:var(--s-3)">With several games, give each one its Steam app IDs (on its Revenue page), or every game counts all your Steam sales.</p>' : '') +
@@ -168,49 +183,70 @@ function keyForm(csrf, serverIp, replacing) {
 /* ---------- A game's Revenue page ---------- */
 
 function gamePage(d) {
-  const { studio, csrf, games, game, settings: s, revenue, imports } = d;
+  const { studio, csrf, games, game, settings: s, revenue, imports, steam } = d;
   const cur = s.currency;
   const anyImports = revenue.some((r) => r.importCents);
+  const thisMonth = new Date().toISOString().slice(0, 7);
   const revRows = revenue.map((r) => {
-    const fid = 'm' + r.month;
-    return '<tr><td class="b">' + monthLabel(r.month) + '</td><td>' + usd(r.steamUsd) + '</td>' +
-      '<td><form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/' + r.month) + '">' + hidden(csrf) + '</form>' +
-      '<input form="' + fid + '" class="input s" name="steam_cut_pct" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + monthLabel(r.month) + '"></td>' +
-      '<td><input form="' + fid + '" class="input s" name="usd_rate" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + monthLabel(r.month) + '"></td>' +
-      '<td>' + money(r.steamPayoutCents, cur) + '</td>' +
+    const fid = 'm' + r.month, label = monthLabel(r.month);
+    return '<tr><td class="b">' + label + '</td>' +
+      (steam ? '<td>' + usd(r.steamUsd) + '</td>' +
+        '<td><input form="' + fid + '" class="input s" name="steam_cut_pct" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + label + '"></td>' +
+        '<td><input form="' + fid + '" class="input s" name="usd_rate" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + label + '"></td>' +
+        '<td>' + money(r.steamPayoutCents, cur) + '</td>' : '') +
       (anyImports ? '<td>' + money(r.importCents, cur) + '</td>' : '') +
-      '<td><input form="' + fid + '" class="input" name="other" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + monthLabel(r.month) + '"></td>' +
-      '<td><input form="' + fid + '" class="input" name="override" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + monthLabel(r.month) + '"></td>' +
+      '<td><input form="' + fid + '" class="input" name="other" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + label + '"></td>' +
+      '<td><input form="' + fid + '" class="input" name="override" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + label + '"></td>' +
       '<td class="b">' + money(r.receivedCents, cur) + '</td>' +
-      '<td><button form="' + fid + '" class="btn btn-sm" type="submit">Save</button></td></tr>';
+      '<td><form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/' + r.month) + '">' + hidden(csrf) + '</form><button form="' + fid + '" class="btn btn-sm" type="submit">Save</button></td></tr>';
   }).join('');
 
   const importRows = imports.map((i) => '<tr><td class="b">' + esc(i.store) + '</td><td class="l">' + esc(i.file_name) + '</td><td>' + esc(i.first_month ? monthLabel(i.first_month) + (i.last_month !== i.first_month ? ' to ' + monthLabel(i.last_month) : '') : '') + '</td>' +
     '<td>' + money(i.total_cents, cur) + '</td><td>' + when(i.imported_at) + '</td>' +
     '<td><form method="post" action="' + gameUrl(game, '/imports/' + i.id + '/delete') + '">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Remove</button></form></td></tr>').join('');
 
-  return layout(game.name, '<h1 class="h1">' + esc(game.name) + '</h1>' + notice(d.notice) +
-    '<div class="grid"><section class="panel"><h2>Revenue settings</h2><form method="post" action="' + gameUrl(game, '/settings') + '">' + hidden(csrf) +
-    '<div class="row"><label class="f">Steam\'s cut %<input class="input" name="steam_cut_pct" value="' + esc(s.steam_cut_pct) + '" inputmode="decimal" style="width:6rem"></label>' +
+  const steamFields = '<div class="row"><label class="f">Steam\'s cut %<input class="input" name="steam_cut_pct" value="' + esc(s.steam_cut_pct) + '" inputmode="decimal" style="width:6rem"></label>' +
     '<label class="f">USD to ' + esc(cur) + '<input class="input" name="usd_rate" value="' + esc(s.usd_rate) + '" inputmode="decimal" style="width:6rem"></label>' +
     '<label class="f">First month<input class="input" name="start_month" value="' + esc(s.start_month) + '" placeholder="2026-01" style="width:7rem"></label></div>' +
-    '<div class="row" style="margin-top:var(--s-3)"><label class="f">Steam app IDs of this game (empty = all)<input class="input" name="apps" value="' + esc(s.apps) + '" placeholder="e.g. 480, 481" style="width:16rem"></label></div>' +
-    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Save settings</button></p></form></section>' +
-    '<section class="panel"><h2>Import a sales report</h2><p class="muted">A CSV file from Steam, itch.io, Epic, a console store or a publisher. You pick the date and amount columns next, and see the monthly totals before anything is saved.</p>' +
+    '<div class="row" style="margin-top:var(--s-3)"><label class="f">Steam app IDs of this game (empty = all)<input class="input" name="apps" value="' + esc(s.apps) + '" placeholder="e.g. 480, 481" style="width:16rem;max-width:100%"></label></div>' +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Save settings</button></p>';
+  const settingsPanel = steam
+    ? '<section class="panel"><h2>Steam settings</h2><form method="post" action="' + gameUrl(game, '/settings') + '">' + hidden(csrf) + steamFields + '</form></section>'
+    : '';
+
+  // Typing a month's revenue by hand: for studios without Steam, or for a month a report doesn't cover
+  const addMonth = '<section class="panel"><h2>Add a month by hand</h2><p class="muted">What this game brought in for the month, after every store\'s cut: the amount that reached your bank.</p>' +
+    '<form method="post" action="' + gameUrl(game, '/revenue/add') + '" class="row">' + hidden(csrf) +
+    '<label class="f">Month<input class="input" type="month" name="month" value="' + esc(thisMonth) + '" max="' + esc(thisMonth) + '" required pattern="\\d{4}-\\d{2}" placeholder="2026-08" style="width:10rem"></label>' +
+    '<label class="f">Amount received (' + esc(cur) + ')<input class="input" name="amount" inputmode="decimal" required placeholder="0.00" style="width:9rem"></label>' +
+    '<button class="btn btn-primary btn-sm" type="submit">Add month</button></form>' +
+    '<p class="muted" style="margin:var(--s-3) 0 0">Months in between are filled in as 0, and you can change any month in the table below.</p></section>';
+
+  const importPanel = '<section class="panel"><h2>Import a sales report</h2><p class="muted">A CSV file from Steam, itch.io, Epic, a console store or a publisher. You pick the date and amount columns next, and see the monthly totals before anything is saved.</p>' +
     '<form method="post" action="' + gameUrl(game, '/import') + '" enctype="multipart/form-data">' + hidden(csrf) +
     '<div class="row"><label class="f">Store<input class="input" name="store" required maxlength="40" placeholder="e.g. itch.io" style="width:10rem"></label>' +
-    '<label class="f">CSV file (up to 5 MB)<input class="input" type="file" name="file" accept=".csv,.tsv,.txt,text/csv" required></label></div>' +
-    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Upload and check</button></p></form></section></div>' +
+    '<label class="f">CSV file (up to 5 MB)<input class="input" type="file" name="file" accept=".csv,.tsv,.txt,text/csv" required style="max-width:100%"></label></div>' +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Upload and check</button></p></form></section>';
+
+  const head = '<tr><th>Month</th>' + (steam ? '<th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th>' : '') +
+    (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>';
+  const explain = steam
+    ? 'Steam\'s net sales less Steam\'s cut, times the exchange rate, plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.'
+    : 'Imported reports plus other stores, unless you type the amount that actually reached your bank; that amount is then used instead.';
+
+  return layout(game.name, '<h1 class="h1">' + esc(game.name) + '</h1>' + notice(d.notice) +
+    '<div class="grid">' + (steam ? settingsPanel + importPanel + '</div><div class="grid" style="margin-top:0">' + addMonth : addMonth + importPanel) + '</div>' +
     (imports.length ? '<h2>Imported reports</h2><div class="wrap" style="margin-bottom:var(--s-6)"><table><tr><th>Store</th><th class="l">File</th><th>Months</th><th>Total</th><th>Imported</th><th></th></tr>' + importRows + '</table></div>' : '') +
-    '<h2>Revenue received</h2><p class="muted">Steam\'s net sales less Steam\'s cut, times the exchange rate, plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.</p>' +
-    (revenue.length ? '<div class="wrap"><table><tr><th>Month</th><th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th>' + (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>' + revRows + '</table></div>'
-      : '<p class="panel muted">No revenue yet. Connect Steam on the <a href="/studio/">Studio</a> page, import a sales report above, or type a month\'s amount once there are months.</p>') +
+    '<h2>Revenue received</h2><p class="muted">' + explain + '</p>' +
+    (revenue.length ? '<div class="wrap"><table>' + head + revRows + '</table></div>'
+      : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam on the <a href="/studio/">Studio</a> page') + '.</p>') +
     '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="' + gameUrl(game, '/team') + '">Team</a> page; their payouts follow from this revenue.</p>' +
     '<section class="panel" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
-    '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
+    '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem;max-width:100%"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
+    (steam ? '' : '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Steam settings (for when you connect Steam)</summary><form method="post" action="' + gameUrl(game, '/settings') + '" style="margin-top:var(--s-3)">' + hidden(csrf) + steamFields + '</form></details>') +
     (games.length > 1 ? '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Delete this game</summary><form method="post" action="' + gameUrl(game, '/delete') + '" class="row" style="margin-top:var(--s-3)">' + hidden(csrf) +
       '<p class="muted" style="margin:0;flex-basis:100%">Deletes ' + esc(game.name) + ' with its team, statements, imports and corrections. Steam sales stay with the studio. This can\'t be undone.</p>' +
-      '<label class="f">Type the game\'s name to confirm<input class="input" name="confirm" autocomplete="off" style="width:14rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete game</button></form></details>' : '') +
+      '<label class="f">Type the game\'s name to confirm<input class="input" name="confirm" autocomplete="off" style="width:14rem;max-width:100%"></label><button class="btn btn-danger btn-sm" type="submit">Delete game</button></form></details>' : '') +
     '</section>',
   { studio, csrf, games, game, tab: 'revenue' });
 }

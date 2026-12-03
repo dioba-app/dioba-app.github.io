@@ -29,6 +29,7 @@ const team = require('./lib/team');
 const payouts = require('./lib/payouts');
 const imports = require('./lib/imports');
 const history = require('./lib/history');
+const emails = require('./lib/emails');
 
 const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
@@ -110,9 +111,22 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       state: db.prepare('SELECT * FROM sync_state WHERE studio_id = ?').get(studio.id),
       lastRun: db.prepare('SELECT * FROM sync_runs WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(studio.id),
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
-      games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames
+      games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id)
     }));
   }
+
+  /** How far a studio is: has revenue, has people, has sent statements (for the Getting started checklist). */
+  function progress(studioId) {
+    const one = (sql) => !!db.prepare(sql).get(studioId);
+    return {
+      revenue: one('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1') || one('SELECT 1 FROM imports WHERE studio_id = ? LIMIT 1') ||
+        one('SELECT 1 FROM revenue_months WHERE studio_id = ? AND (override_cents IS NOT NULL OR other_cents != 0) LIMIT 1'),
+      team: one('SELECT 1 FROM team_members WHERE studio_id = ? LIMIT 1'),
+      sent: one('SELECT 1 FROM statements WHERE studio_id = ? LIMIT 1')
+    };
+  }
+  /** Whether a studio uses Steam (a key, or synced sales): decides whether Steam's columns and settings show. */
+  const usesSteam = (studioId) => !!db.prepare('SELECT 1 FROM steam_keys WHERE studio_id = ?').get(studioId) || !!db.prepare('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1').get(studioId);
 
   function importView(res, sess, game, draft, f, notice) {
     const parsed = imports.parse(draft.content);
@@ -157,7 +171,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         const game = games.get(db, studio.id, gm[1]);
         if (!game) return notFound(res);
         const rest = gm[2] || '', common = { studio, csrf: sess.csrf, games: all, game, notice: noticeOf(url) };
-        if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game) })));
+        if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game), steam: usesSteam(studio.id) })));
         if (rest === '/team') {
           const members = team.list(db, game.id), links = {};
           for (const m of members) if (m.link_enc) links[m.id] = config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m);
@@ -202,9 +216,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         if (t) {   // unknown emails get the same page, so nobody can test which studios have accounts
           const link = config.baseUrl + '/studio/auth?token=' + t.token;
           try {
-            await send({ to: email, subject: 'Your Dioba login link',
-              text: 'Log in to Dioba Sync:\n' + link + '\n\nThe link works once, for 15 minutes. If you didn\'t ask for it, ignore this email.',
-              html: '<p>Log in to Dioba Sync:</p><p><a href="' + pages.esc(link) + '">Log in</a></p><p>The link works once, for 15 minutes. If you didn\'t ask for it, ignore this email.</p>' });
+            await send(Object.assign({ to: email }, emails.login({ email, link })));
           } catch (e) { log.error('Login email failed: ' + e.message); }
         }
         return redirect(res, '/studio/login/sent');
@@ -285,6 +297,12 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         try { games.remove(db, game); } catch (e) { return flash(res, e.message, true, G()); }
         log_(game.id, 'Game deleted', game.name + ', with its team, statements and imports');
         return flash(res, 'Deleted ' + game.name + '.');
+      }
+      if (rest === '/revenue/add') {
+        let changed;
+        try { changed = revenue.addMonth(db, game, f.month, f.amount); } catch (e) { return flash(res, e.message, true, G()); }
+        log_(game.id, 'Revenue for ' + payouts.monthLabel(String(f.month).trim()) + ' typed in', 'amount received ' + changed);
+        return flash(res, 'Added ' + payouts.monthLabel(String(f.month).trim()) + '.', false, G());
       }
       const rm = rest.match(/^\/revenue\/(\d{4}-\d{2})$/);
       if (rm) {

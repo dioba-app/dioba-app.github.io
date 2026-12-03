@@ -242,6 +242,47 @@ test('a game is deleted only by typing its name, and the last game can\'t be del
   assert.match(h.body, /Game deleted/);
 });
 
+test('a studio without Steam adds months by hand, sees no Steam columns, and the checklist ticks off', async () => {
+  const otherGame = db.prepare('SELECT id FROM games WHERE studio_id = ?').get(otherId).id;
+  let home = await req('GET', '/studio/', { cookie: them.cookie });
+  assert.match(home.body, /Getting started/);
+  assert.ok(!/class="done"/.test(home.body));
+  let page = await req('GET', G(otherGame), { cookie: them.cookie });
+  assert.match(page.body, /Add a month by hand/);
+  assert.ok(!page.body.includes('Steam net (USD)'));
+  let r = await req('POST', G(otherGame, '/revenue/add'), { cookie: them.cookie, form: { csrf: them.csrf, month: '2026-07', amount: '1.250,50' } });
+  assert.match(msg(r), /Added July 2026/);
+  r = await req('POST', G(otherGame, '/revenue/add'), { cookie: them.cookie, form: { csrf: them.csrf, month: '2099-01', amount: '5' } });
+  assert.match(msg(r), /hasn't happened yet/);
+  r = await req('POST', G(otherGame, '/revenue/add'), { cookie: them.cookie, form: { csrf: them.csrf, month: '2026-08', amount: '' } });
+  assert.match(msg(r), /Type the amount/);
+  r = await req('POST', G(otherGame, '/revenue/add'), { cookie: me.cookie, form: { csrf: me.csrf, month: '2026-07', amount: '1' } });   // not their game
+  assert.match(msg(r), /isn't in your studio/);
+  page = await req('GET', G(otherGame), { cookie: them.cookie });
+  assert.match(page.body, /€1,250\.50/);
+  const h = await req('GET', G(otherGame, '/history'), { cookie: them.cookie });
+  assert.match(h.body, /Revenue for July 2026 typed in/);
+  await req('POST', G(otherGame, '/team/add'), { cookie: them.cookie, form: { csrf: them.csrf, name: 'Cy', share_pct: '20' } });
+  home = await req('GET', '/studio/', { cookie: them.cookie });
+  assert.strictEqual((home.body.match(/class="done"/g) || []).length, 2);    // revenue and team done; sending is next
+});
+
+test('emails: branded HTML with a plain-text version, and nothing typed is trusted', () => {
+  const emails = require('../app/lib/emails');
+  const l = emails.login({ email: 'a@example.com', link: 'https://dioba.app/studio/auth?token=T0K' });
+  assert.strictEqual(l.subject, 'Your Dioba login link');
+  assert.match(l.text, /https:\/\/dioba\.app\/studio\/auth\?token=T0K/);
+  assert.match(l.html, /href="https:\/\/dioba\.app\/studio\/auth\?token=T0K"/);
+  assert.match(l.html, /email-logo\.png/); assert.ok(!/\.svg/.test(l.html));
+  const s = emails.statement({ studio: { name: 'Evil <script>', email: 'x@example.com' }, member: { name: '<img src=x>' }, game: 'G&G', month: '2026-08',
+    s: { currency: '€', total: 12345, revenue: 100000, recouped: 0, share: 12345, sharePct: 12.5, starts: 'first', base: 100000, flat: 0, paidSoFar: 12345, cap: null }, link: 'https://dioba.app/studio/s/abc', changed: true });
+  assert.ok(!s.html.includes('<script>') && !s.html.includes('<img src=x>'));
+  assert.match(s.html, /Evil &lt;script&gt;/); assert.match(s.html, /G&amp;G/);
+  assert.match(s.html, /€123\.45/); assert.match(s.text, /€123\.45/);
+  assert.match(s.text, /replaces the statement sent earlier/);
+  assert.match(s.text, /Your share: 12\.5% of all revenue received: €123\.45/);
+});
+
 server.listen(0, '127.0.0.1', async () => {
   base = 'http://127.0.0.1:' + server.address().port;
   let passed = 0;

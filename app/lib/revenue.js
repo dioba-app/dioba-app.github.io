@@ -7,10 +7,17 @@
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
+/** A typed number: 1250.5, 1,250.50, 1.250,50, 1 250,50 and 0,30 all work. Empty = null. */
 function num(v, { min = -Infinity, max = Infinity } = {}) {
-  const s = String(v == null ? '' : v).trim().replace(/\s/g, '');
+  let s = String(v == null ? '' : v).trim().replace(/[\s '’]/g, '').replace(/^[€$£]|[€$£]$/g, '');
   if (s === '') return null;
-  const n = Number(s.replace(/,(\d{1,2})$/, '.$1').replace(/,/g, ''));
+  const neg = s.startsWith('-');
+  if (neg) s = s.slice(1);
+  const dot = s.lastIndexOf('.'), comma = s.lastIndexOf(',');
+  if (dot >= 0 && comma >= 0) s = dot > comma ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');   // the last one is the decimal point
+  else if (comma >= 0) s = (s.split(',').length === 2 && (/,\d{1,2}$/.test(s) || /^0,/.test(s))) ? s.replace(',', '.') : s.replace(/,/g, '');   // 0,925 is a rate
+  else if (s.split('.').length > 2) s = s.replace(/\./g, '');
+  const n = /^\d*\.?\d+$/.test(s) ? Number(s) * (neg ? -1 : 1) : NaN;
   if (!Number.isFinite(n) || n < min || n > max) throw new Error('"' + String(v).slice(0, 20) + '" is not a valid number here.');
   return n;
 }
@@ -63,6 +70,20 @@ function saveMonth(db, game, month, f) {
     .map((k) => label[k] + ' ' + show(k, before[k] ?? (k === 'other_cents' ? 0 : null)) + ' → ' + show(k, next[k])).join(', ');
 }
 
+/** Sets what a month actually brought in (the "Add a month by hand" form). Keeps the month's other corrections. */
+function addMonth(db, game, month, amount) {
+  month = String(month || '').trim();
+  if (!MONTH.test(month)) throw new Error('Pick a month, e.g. 2026-08.');
+  if (month > new Date().toISOString().slice(0, 7)) throw new Error('That month hasn\'t happened yet.');
+  const c = cents(amount);
+  if (c == null) throw new Error('Type the amount received that month.');
+  if (c < 0) throw new Error('The amount can\'t be negative.');
+  const before = db.prepare('SELECT override_cents FROM revenue_months WHERE game_id = ? AND month = ?').get(game.id, month);
+  db.prepare(`INSERT INTO revenue_months (game_id, studio_id, month, override_cents) VALUES (?,?,?,?)
+    ON CONFLICT(game_id, month) DO UPDATE SET override_cents = excluded.override_cents`).run(game.id, game.studio_id, month, c);
+  return (before && before.override_cents != null ? (before.override_cents / 100).toFixed(2) + ' → ' : '') + (c / 100).toFixed(2);
+}
+
 function monthRange(from, to) {
   const out = [];
   let y = +from.slice(0, 4), m = +from.slice(5, 7);
@@ -106,4 +127,4 @@ function rows(db, game) {
   });
 }
 
-module.exports = { currency, settings, saveSettings, saveMonth, rows, monthRange, num, appList, MONTH };
+module.exports = { currency, settings, saveSettings, saveMonth, addMonth, rows, monthRange, num, appList, MONTH };
