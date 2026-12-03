@@ -25,12 +25,16 @@ Every form on the site sends only to this API; nothing goes to Google Forms any 
    ```
 
    It checks Python and SQLite, creates a `dioba-api` system user, copies the program, and starts the service.
-2. Open the nginx config for dioba.app (usually in `/etc/nginx/sites-available/`) and paste the lines from
-   `server/dioba-api.nginx.conf` inside its HTTPS `server { ... }` block. Then:
+2. Copy `server/dioba-api.nginx.conf` to `/etc/nginx/snippets/dioba-api.conf`, and include it in dioba.app's
+   **HTTPS** server block (the one with `listen 443`, in `/etc/nginx/sites-enabled/dioba.app`), not the port 80
+   block that Certbot turned into a redirect:
 
    ```
-   sudo nginx -t && sudo systemctl reload nginx
+   include snippets/dioba-api.conf;
    ```
+
+   Then `nginx -t && systemctl reload nginx`. Check: `curl -s https://dioba.app/api/health` prints `ok`, and a
+   made-up address shows the branded 404 page. After an update that changes the file, copy it again and reload.
 
 3. Set the admin password (12+ characters):
 
