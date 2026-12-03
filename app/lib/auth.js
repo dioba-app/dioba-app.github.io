@@ -16,10 +16,15 @@ const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 function requestLogin(db, email, nowMs = Date.now()) {
   const st = db.prepare('SELECT id FROM studios WHERE email = ?').get(String(email || '').trim().toLowerCase());
   if (!st) return null;
+  return { token: linkFor(db, st.id, LINK_MINUTES, nowMs), studioId: st.id };
+}
+
+/** A one-time login token for a studio, valid for the given minutes (an admin's invite or test link lasts longer). */
+function linkFor(db, studioId, minutes = LINK_MINUTES, nowMs = Date.now()) {
   db.prepare('DELETE FROM login_tokens WHERE expires_at < ?').run(iso(nowMs));
   const t = token();
-  db.prepare('INSERT INTO login_tokens (token_hash, studio_id, expires_at) VALUES (?, ?, ?)').run(hash(t), st.id, iso(nowMs + LINK_MINUTES * 60000));
-  return { token: t, studioId: st.id };
+  db.prepare('INSERT INTO login_tokens (token_hash, studio_id, expires_at) VALUES (?, ?, ?)').run(hash(t), studioId, iso(nowMs + minutes * 60000));
+  return t;
 }
 
 /** Uses a login token once and opens a session. Returns { cookie, studioId } or null. */
@@ -46,4 +51,4 @@ function logout(db, cookie) {
   if (cookie) db.prepare('DELETE FROM sessions WHERE session_hash = ?').run(hash(cookie));
 }
 
-module.exports = { requestLogin, consumeLogin, session, logout, LINK_MINUTES, SESSION_DAYS };
+module.exports = { requestLogin, linkFor, consumeLogin, session, logout, LINK_MINUTES, SESSION_DAYS };

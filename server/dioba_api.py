@@ -483,7 +483,7 @@ def admin_page(store, token, notice=''):
 </style></head><body><div class="container">
 <header class="site-header"><a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a><span class="small">Admin</span></header>
 <main>
-<div class="top"><h1 class="h1">Admin</h1><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></div>
+<div class="top"><h1 class="h1">Admin</h1><span style="display:flex;gap:var(--s-2);flex-wrap:wrap"><a class="btn btn-sm" href="/studio/admin">Dioba Sync accounts</a><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></span></div>
 %(notice)s
 <h2>Gate: "Yes" to €99 a year</h2>
 <p class="sub">From the plan: start charging only when every check passes. This page counts the first one.</p>

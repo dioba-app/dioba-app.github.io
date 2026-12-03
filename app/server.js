@@ -12,6 +12,7 @@
  * Pages: /studio/ (the studio: Steam, games, currency, history, delete everything) and, per game,
  * /studio/games/<id> (revenue and imports), /team, /payouts, /payouts/<month>, /history.
  * /studio/s/<token> is a collaborator's private statements page.
+ * /studio/admin is the admin page (accounts for the beta), for studios marked as admins.
  */
 const http = require('node:http');
 const { open } = require('./lib/db');
@@ -30,6 +31,8 @@ const payouts = require('./lib/payouts');
 const imports = require('./lib/imports');
 const history = require('./lib/history');
 const emails = require('./lib/emails');
+const admin = require('./lib/admin');
+const pa = require('./lib/pages-admin');
 
 const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
@@ -88,8 +91,8 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   };
   const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
-  const studioOf = (sess) => db.prepare('SELECT id, name, email FROM studios WHERE id = ?').get(sess.studioId);
-  const notFound = (res) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/']));
+  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_admin, is_test FROM studios WHERE id = ?').get(sess.studioId);
+  const notFound = (res, sess) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
 
   function startSync(studioId) {
     if (syncing.has(studioId)) return false;
@@ -128,6 +131,17 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   /** Whether a studio uses Steam (a key, or synced sales): decides whether Steam's columns and settings show. */
   const usesSteam = (studioId) => !!db.prepare('SELECT 1 FROM steam_keys WHERE studio_id = ?').get(studioId) || !!db.prepare('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1').get(studioId);
 
+  function adminView(res, sess, n, shown) {
+    return html(res, 200, pa.adminPage({ studio: studioOf(sess), csrf: sess.csrf, accounts: admin.list(db), events: admin.events(db), notice: n, shown,
+      noMail: admin.noMail, inviteHours: admin.INVITE_HOURS }));
+  }
+
+  /** Emails an account its beta invite with a long-lived login link. */
+  async function sendInvite(account) {
+    const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, account.id, admin.INVITE_HOURS * 60);
+    await send(Object.assign({ to: account.email }, emails.invite({ studio: account, link, hours: admin.INVITE_HOURS })));
+  }
+
   function importView(res, sess, game, draft, f, notice) {
     const parsed = imports.parse(draft.content);
     let guess = imports.guess(parsed), preview = null;
@@ -159,17 +173,18 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
           if (!member) return html(res, 404, pages.messagePage('Link not found', 'This statements link doesn\'t work any more. Ask the studio for a new one.'), { 'Referrer-Policy': 'no-referrer' });
           return html(res, 200, pp.collaboratorPage(payouts.collaboratorView(db, member)), { 'Referrer-Policy': 'no-referrer' });
         }
-        if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res);
+        if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
+        if (p === '/studio/admin') return studio.is_admin ? adminView(res, sess, noticeOf(url)) : notFound(res, sess);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
         if (p === '/studio/history') {
           const entries = history.list(db, studio.id, { before: url.searchParams.get('before') });
           return html(res, 200, pages.historyPage({ studio, csrf: sess.csrf, games: all, entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),
             more: entries.length === 200 ? entries[entries.length - 1].id : null }));
         }
-        if (!gm) return notFound(res);
+        if (!gm) return notFound(res, sess);
         const game = games.get(db, studio.id, gm[1]);
-        if (!game) return notFound(res);
+        if (!game) return notFound(res, sess);
         const rest = gm[2] || '', common = { studio, csrf: sess.csrf, games: all, game, notice: noticeOf(url) };
         if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game), steam: usesSteam(studio.id) })));
         if (rest === '/team') {
@@ -194,7 +209,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
           if (!draft) return flash(res, 'That upload has expired. Upload the file again.', true, pages.gameUrl(game));
           return importView(res, sess, game, draft, null, noticeOf(url));
         }
-        return notFound(res);
+        return notFound(res, sess);
       }
 
       if (req.method !== 'POST') return html(res, 405, pages.messagePage('Not allowed', 'That page can\'t be opened this way.', ['Go to Dioba Sync', '/studio/']), { Allow: 'GET, HEAD, POST' });
@@ -238,6 +253,51 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         auth.logout(db, cookies(req)[COOKIE]);
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
       }
+      if (p.startsWith('/studio/admin/')) {
+        if (!studio.is_admin) return notFound(res, sess);
+        const back = '/studio/admin';
+        if (p === '/studio/admin/accounts') {
+          let a;
+          try { a = admin.add(db, f); } catch (e) { return flash(res, e.message, true, back); }
+          const done = ['Added ' + a.name + ' (' + a.email + ')' + (a.is_test ? ' as a test account' : '') + '.'];
+          if (f.sample) { admin.sampleData(db, a.id, studio.email); done.push('Sample data added.'); }
+          admin.log(db, who, 'Added ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')' + (f.sample ? ' with sample data' : ''));
+          if (f.invite) {
+            if (admin.noMail(a.email)) done.push('No invite sent: ' + a.email + " can't receive email. Use Login link.");
+            else {
+              try { await sendInvite(a); done.push('Invite emailed.'); admin.log(db, who, 'Invite emailed to ' + a.email); }
+              catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, done.join(' ') + ' The invite email failed: try Send invite again.', true, back); }
+            }
+          }
+          return flash(res, done.join(' '), false, back);
+        }
+        if (p === '/studio/admin/tests/delete') {
+          if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true, back);
+          const n = admin.removeTests(db);
+          admin.log(db, who, 'Deleted ' + n + ' test account(s)');
+          return flash(res, 'Deleted ' + n + ' test account' + (n === 1 ? '' : 's') + '.', false, back);
+        }
+        const am = p.match(/^\/studio\/admin\/accounts\/(\d+)\/(link|invite|delete)$/);
+        const a = am && admin.get(db, am[1]);
+        if (!a) return flash(res, "That account doesn't exist any more.", true, back);
+        if (am[2] === 'link') {
+          if (a.id === studio.id) return flash(res, "That's your own account.", true, back);
+          const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, a.id, admin.TEST_LINK_MINUTES);
+          admin.log(db, who, 'Made a login link for ' + a.name + ' (' + a.email + ')');
+          return adminView(res, sess, null, { name: a.name, link, minutes: admin.TEST_LINK_MINUTES });
+        }
+        if (am[2] === 'invite') {
+          if (admin.noMail(a.email)) return flash(res, a.email + " can't receive email. Use Login link instead.", true, back);
+          try { await sendInvite(a); } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'The invite email failed. Try again in a minute.', true, back); }
+          admin.log(db, who, 'Invite emailed to ' + a.email);
+          return flash(res, 'Invite emailed to ' + a.email + '.', false, back);
+        }
+        if (a.id === studio.id) return flash(res, "You can't delete your own account here.", true, back);
+        if (!a.is_test && String(f.confirm || '').trim().toLowerCase() !== a.email) return flash(res, "Type the account's email exactly to confirm.", true, back);
+        admin.remove(db, a.id);
+        admin.log(db, who, 'Deleted ' + (a.is_test ? 'test ' : '') + 'account ' + a.name + ' (' + a.email + ')');
+        return flash(res, 'Deleted ' + a.name + '.', false, back);
+      }
       if (p === '/studio/steam/key') {
         const key = String(f.key || '').trim();
         if (!/^[A-Za-z0-9]{16,64}$/.test(key)) return flash(res, 'That doesn\'t look like a Steam Web API key.', true);
@@ -274,7 +334,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       }
 
       // ---------- A game's forms ----------
-      if (!gm) return notFound(res);
+      if (!gm) return notFound(res, sess);
       const game = games.get(db, studio.id, gm[1]);
       if (!game) return flash(res, 'That game isn\'t in your studio.', true);
       const rest = gm[2] || '';
@@ -390,7 +450,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         log_(game.id, 'Marked ' + r.text + ': ' + r.member.name, payouts.monthLabel(sm[1]));
         return flash(res, f.undo ? 'Marked not paid.' : 'Marked paid.', false, back);
       }
-      return notFound(res);
+      return notFound(res, sess);
     } catch (e) {
       log.error(e);
       if (!res.headersSent) html(res, 500, pages.messagePage('Something went wrong', 'Please try again. If it keeps happening, email hello@dioba.app.'));

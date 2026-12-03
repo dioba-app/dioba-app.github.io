@@ -120,6 +120,7 @@ cat <<'TXT'
 
 Try it:
   dioba-app add-studio "Studio name" lead@studio.example
+  dioba-app make-admin lead@studio.example     (that login can then open https://dioba.app/studio/admin)
   dioba-app set-key 1          (paste the Financial Web API key; it's checked with Steam, then saved encrypted)
   dioba-app sync 1
   dioba-app report 1

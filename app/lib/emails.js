@@ -56,6 +56,31 @@ function login({ email, link }) {
   return { subject, text, html };
 }
 
+/** The beta invite an admin sends when adding an account. */
+function invite({ studio, link, hours }) {
+  const subject = 'You\'re in: your Dioba Sync beta account';
+  const days = Math.round(hours / 24);
+  const valid = days >= 2 ? days + ' days' : hours + ' hours';
+  const steps = ['Add your revenue: type a month, import a store\'s sales report, or connect Steam.', 'Add the people you pay and their deal.', 'Check a month and send everyone their statement.'];
+  const text = 'Welcome to the Dioba Sync beta\n\nThere\'s an account for ' + studio.name + ' (' + studio.email + '). Open this link to log in:\n' + link +
+    '\n\nThe link works once, for ' + valid + '. After that, log in any time at https://dioba.app/studio/login with this email; there\'s no password.\n\n' +
+    'Getting started:\n' + steps.map((s, i) => (i + 1) + '. ' + s).join('\n') +
+    '\n\nQuestions or something broken? Reply to this email.\n\nDioba · dioba.app';
+  const list = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">' + steps.map((s, i) =>
+    '<tr><td valign="top" style="padding:0 12px 10px 0"><div style="width:24px;height:24px;border-radius:12px;background:' + C.tint + ';color:' + C.primary + ';font:700 13px/24px ' + FONT + ';text-align:center">' + (i + 1) + '</div></td>' +
+    '<td style="padding:2px 0 10px;font:15px/1.5 ' + FONT + ';color:' + C.soft + '">' + esc(s) + '</td></tr>').join('') + '</table>';
+  const html = frame({
+    title: subject, preheader: 'There\'s a Dioba Sync account for ' + studio.name + '. Log in with one click.',
+    body: h1('Welcome to the Dioba Sync beta') +
+      p('There\'s an account for <b style="color:' + C.ink + '">' + esc(studio.name) + '</b>. Press the button to log in as ' + esc(studio.email) + '.') +
+      button(link, 'Open Dioba Sync') + list +
+      p('The button works once, for ' + valid + '. After that, log in any time at <a href="' + BASE + '/studio/login" style="color:' + C.primary + '">dioba.app/studio/login</a> with this email; there\'s no password.') +
+      p('Questions or something broken? Just reply to this email.') + fallback(link),
+    footer: 'You got this because Dioba made a beta account for this address. Not expecting it? Ignore this email and nothing happens.<br>' + dioFooter
+  });
+  return { subject, text, html };
+}
+
 /** A collaborator's statement email. s is the statement as sent (amounts in whole cents). */
 function statement({ studio, member, game, month, s, link, changed }) {
   const cur = s.currency, label = game + ', ' + monthName(month), total = money(s.total, cur);
@@ -91,4 +116,4 @@ function statement({ studio, member, game, month, s, link, changed }) {
   return { subject, text, html };
 }
 
-module.exports = { login, statement, frame };
+module.exports = { login, invite, statement, frame };

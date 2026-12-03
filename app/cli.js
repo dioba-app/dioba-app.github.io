@@ -10,6 +10,8 @@
  *   node cli.js sync [<studio>|--all]        download new and changed Steam sales
  *   node cli.js report <studio>              net Steam sales per month and game
  *   node cli.js delete-studio <studio>       delete a studio and all its data
+ *   node cli.js make-admin email             let a studio's login open the admin page (/studio/admin)
+ *   node cli.js remove-admin email           take that away again
  *
  * Environment: DIOBA_APP_DB (default /var/lib/dioba-app/dioba-app.db),
  *              DIOBA_APP_SECRET_FILE (default /etc/dioba-app/secret.key)
@@ -20,6 +22,7 @@ const secretLib = require('./lib/secret');
 const studios = require('./lib/studios');
 const { syncStudio, monthlyReport } = require('./lib/sync');
 const steam = require('./lib/steam');
+const admin = require('./lib/admin');
 
 const DB_FILE = process.env.DIOBA_APP_DB || '/var/lib/dioba-app/dioba-app.db';
 
@@ -93,8 +96,13 @@ async function main(argv) {
     } else if (cmd === 'delete-studio') {
       const n = studios.deleteStudio(db, Number(args[0]));
       console.log(n ? 'Studio ' + args[0] + ' and all its data are deleted.' : 'No studio ' + args[0] + '.');
+    } else if (cmd === 'make-admin' || cmd === 'remove-admin') {
+      const on = cmd === 'make-admin';
+      const n = admin.setAdmin(db, args[0], on);
+      if (!n) { console.error('No studio has the email ' + (args[0] || '(none given)') + '. Add one first: dioba-app add-studio "Name" ' + (args[0] || 'you@example.com')); process.exitCode = 1; }
+      else console.log(on ? args[0] + ' is an admin. Log in at https://dioba.app/studio/login and open Admin at the top.' : args[0] + ' is no longer an admin.');
     } else {
-      console.log('Commands: init, add-studio, set-key, studios, sync, report, delete-studio. See the top of cli.js.');
+      console.log('Commands: init, add-studio, set-key, studios, sync, report, delete-studio, make-admin, remove-admin. See the top of cli.js.');
       process.exitCode = cmd ? 1 : 0;
     }
   } finally {
