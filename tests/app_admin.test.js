@@ -106,6 +106,7 @@ test('a real account gets an invite whose link works for days, not minutes', asy
   assert.match(decode(r.headers.location), /Invite emailed/);
   assert.strictEqual(mails.length, 1);
   assert.strictEqual(mails[0].to, 'hello@fern.games');
+  assert.strictEqual(mails[0].replyTo, 'boss@dioba.dev');
   assert.match(mails[0].subject, /beta account/);
   assert.match(mails[0].html, /Fern Games/); assert.match(mails[0].text, /3 days/);
   const token = mails[0].text.match(/token=([A-Za-z0-9_-]+)/)[1];

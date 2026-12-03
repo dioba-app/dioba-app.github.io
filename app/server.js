@@ -136,10 +136,10 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       noMail: admin.noMail, inviteHours: admin.INVITE_HOURS }));
   }
 
-  /** Emails an account its beta invite with a long-lived login link. */
-  async function sendInvite(account) {
+  /** Emails an account its beta invite with a long-lived login link. Replies go to the admin who sent it. */
+  async function sendInvite(account, from) {
     const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, account.id, admin.INVITE_HOURS * 60);
-    await send(Object.assign({ to: account.email }, emails.invite({ studio: account, link, hours: admin.INVITE_HOURS })));
+    await send(Object.assign({ to: account.email, replyTo: from.email }, emails.invite({ studio: account, link, hours: admin.INVITE_HOURS })));
   }
 
   function importView(res, sess, game, draft, f, notice) {
@@ -265,7 +265,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
           if (f.invite) {
             if (admin.noMail(a.email)) done.push('No invite sent: ' + a.email + " can't receive email. Use Login link.");
             else {
-              try { await sendInvite(a); done.push('Invite emailed.'); admin.log(db, who, 'Invite emailed to ' + a.email); }
+              try { await sendInvite(a, studio); done.push('Invite emailed.'); admin.log(db, who, 'Invite emailed to ' + a.email); }
               catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, done.join(' ') + ' The invite email failed: try Send invite again.', true, back); }
             }
           }
@@ -288,7 +288,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         }
         if (am[2] === 'invite') {
           if (admin.noMail(a.email)) return flash(res, a.email + " can't receive email. Use Login link instead.", true, back);
-          try { await sendInvite(a); } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'The invite email failed. Try again in a minute.', true, back); }
+          try { await sendInvite(a, studio); } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'The invite email failed. Try again in a minute.', true, back); }
           admin.log(db, who, 'Invite emailed to ' + a.email);
           return flash(res, 'Invite emailed to ' + a.email + '.', false, back);
         }

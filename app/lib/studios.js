@@ -6,7 +6,7 @@ const { encrypt } = require('./secret');
 const EMAIL = /^[^@\s<>"]{1,64}@[^@\s<>"]{1,255}\.[A-Za-z]{2,}$/;
 
 function addStudio(db, name, email) {
-  name = String(name || '').trim(); email = String(email || '').trim().toLowerCase();
+  name = String(name || '').trim().slice(0, 80); email = String(email || '').trim().toLowerCase().slice(0, 254);
   if (!name) throw new Error('Give the studio a name.');
   if (!EMAIL.test(email)) throw new Error('That email address looks wrong.');
   return tx(db, () => {
