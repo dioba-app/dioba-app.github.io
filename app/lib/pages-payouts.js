@@ -75,7 +75,7 @@ function payoutsPage(d) {
   const cur = c.settings.currency;
   let body = '<h1 class="h1">Payouts and statements</h1><p class="muted">Calculated from the revenue on the Revenue page and the deal on the Team page, with the same rules as the free calculator.</p>' + notice(d.notice);
   if (!c.members.length) return layout('Payouts', body + '<p class="panel muted" style="margin-top:var(--s-5)">Add the people you pay on the <a href="' + G('/team') + '">Team</a> page first.</p>', { studio, csrf, games: d.games, game, tab: 'payouts' });
-  if (!c.months.length) return layout('Payouts', body + '<p class="panel muted" style="margin-top:var(--s-5)">No revenue yet. Connect Steam on the <a href="' + G('') + '">Revenue</a> page, or type a month\'s amount there.</p>', { studio, csrf, games: d.games, game, tab: 'payouts' });
+  if (!c.months.length) return layout('Payouts', body + '<p class="panel muted" style="margin-top:var(--s-5)">No revenue yet. Add a month by hand or import a sales report on the <a href="' + G('') + '">Revenue</a> page, or connect Steam on the <a href="/studio/">Studio</a> page.</p>', { studio, csrf, games: d.games, game, tab: 'payouts' });
 
   const r = c.result;
   const head = '<tr><th>Month</th><th>Revenue</th><th>Recouped</th><th>Left to recoup</th>' + c.members.map((m) => '<th>' + esc(m.name) + '</th>').join('') + '<th>Studio keeps</th><th>Statements</th></tr>';
@@ -129,14 +129,15 @@ function monthPage(d) {
       '<form method="post" action="' + G('/payouts/' + v.month + '/send') + '">' + hidden(csrf) +
       '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:400;margin-bottom:var(--s-3)"><input type="checkbox" name="confirm" value="1" required> I checked these amounts</label>' +
       '<button class="btn btn-primary" type="submit">Send ' + toSend.length + ' statement' + (toSend.length === 1 ? '' : 's') + '</button></form></section>'
-    : '<p class="notice">' + (v.people.some((p) => p.sent) ? 'Every statement for this month is sent.' : 'There is nothing to send for this month.') + '</p>';
+    : '<p class="notice' + (noEmail.length ? ' warn' : '') + '">' + (noEmail.length ? 'Nothing can be sent yet: add an email for ' + noEmail.map((p) => esc(p.member.name)).join(', ') + ' on the <a href="' + G('/team') + '">Team</a> page.'
+      : v.people.some((p) => p.sent) ? 'Every statement for this month is sent.' : 'There is nothing to send for this month.') + '</p>';
 
   return layout(monthLabel(v.month), '<p class="muted"><a href="' + G('/payouts') + '">Payouts</a> / ' + monthLabel(v.month) + '</p>' +
     '<h1 class="h1">' + monthLabel(v.month) + '</h1>' + notice(d.notice) +
     '<p class="muted">Revenue ' + money(Math.round(m.revenue * 100), cur) + ' · recouped ' + money(Math.round(m.recouped * 100), cur) +
     ' · left to recoup ' + money(Math.round(m.leftToRecoup * 100), cur) + ' · after recoupment ' + money(Math.round(m.available * 100), cur) + '</p>' +
     '<div class="wrap" style="margin-top:var(--s-4)"><table><tr><th>Person</th><th>Share</th><th>Rev share</th><th>Flat pay</th><th>Total</th><th>Statement</th><th>Paid</th></tr>' + rows + '</table></div>' +
-    (noEmail.length ? '<p class="muted" style="margin-top:var(--s-3)">No email for ' + noEmail.map((p) => esc(p.member.name)).join(', ') + ', so no statement can be sent. Add it on the <a href="' + G('/team') + '">Team</a> page.</p>' : '') +
+    (noEmail.length && toSend.length ? '<p class="muted" style="margin-top:var(--s-3)">No email for ' + noEmail.map((p) => esc(p.member.name)).join(', ') + ', so no statement can be sent to them. Add it on the <a href="' + G('/team') + '">Team</a> page.</p>' : '') +
     sendBox, { studio, csrf, games: d.games, game, tab: 'payouts' });
 }
 

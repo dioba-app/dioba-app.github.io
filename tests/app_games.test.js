@@ -68,6 +68,16 @@ test('amounts in any common format', () => {
   for (const [s, want] of cases) assert.strictEqual(imports.amountOf(s), want, s);
 });
 
+test('typed numbers: a European rate stays a rate, and 1.250 in money is a thousand and some', () => {
+  const { num } = require('../app/lib/revenue');
+  const rates = [['1,085', 1.085], ['0,925', 0.925], ['1.085', 1.085], ['12,5', 12.5], ['30', 30], ['', null]];
+  for (const [s, want] of rates) assert.strictEqual(num(s), want, 'rate ' + s);
+  const money = [['1.250', 1250], ['1,250', 1250], ['1.250,50', 1250.5], ['1,250.50', 1250.5], ['1 250,50', 1250.5], ['12,50', 12.5], ['0,925', 0.925],
+    ['1.250.000', 1250000], ['€12.50', 12.5], ['-3,5', -3.5]];
+  for (const [s, want] of money) assert.strictEqual(num(s, { money: true }), want, 'money ' + s);
+  for (const bad of ['1.2.3', 'abc', '12,34,5']) assert.throws(() => num(bad, { money: true }), /not a valid number/, bad);
+});
+
 test('dates in any common format, to a month', () => {
   const cases = [['2026-08-31', 'auto', '2026-08'], ['2026/8/1', 'auto', '2026-08'], ['2026-08-31T23:59:00Z', 'auto', '2026-08'], ['31/08/2026', 'auto', '2026-08'],
     ['08/31/2026', 'auto', '2026-08'], ['05/09/2026', 'dmy', '2026-09'], ['05/09/2026', 'mdy', '2026-05'], ['31.08.26', 'auto', '2026-08'],

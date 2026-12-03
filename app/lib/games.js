@@ -36,7 +36,7 @@ function rename(db, game, name) {
 
 /** Saves the deal: the amount recouped first, and whether one-time flat fees are recouped too. Returns what changed. */
 function saveDeal(db, game, f) {
-  const adv = Math.round((num(f.advance, { min: 0, max: 1e10 }) ?? 0) * 100);
+  const adv = Math.round((num(f.advance, { min: 0, max: 1e10, money: true }) ?? 0) * 100);
   const flat = f.recoup_flat ? 1 : 0;
   db.prepare('UPDATE games SET advance_cents = ?, recoup_flat = ? WHERE id = ? AND studio_id = ?').run(adv, flat, game.id, game.studio_id);
   const out = [];

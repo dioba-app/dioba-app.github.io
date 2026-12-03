@@ -110,9 +110,10 @@ function notice(n) {
 function loginPage(n) {
   return layout('Log in', '<div style="max-width:30rem">' +
     '<h1 class="h1">Log in to Dioba Sync</h1>' +
-    '<p class="lead" style="margin-bottom:var(--s-5)">Enter the email you reserved your beta spot with. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
+    '<p class="lead" style="margin-bottom:var(--s-5)">Enter your Dioba Sync account\'s email. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
     '<form method="post" action="/studio/login" class="panel"><label class="f">Email<input class="input" type="email" name="email" required autocomplete="email" maxlength="254"></label>' +
-    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form></div>');
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form>' +
+    '<p class="muted" style="margin-top:var(--s-4)">No account yet? Dioba Sync is in a small beta: <a href="/reserve.html">reserve a founding spot</a>.</p></div>');
 }
 
 function checkEmailPage() {

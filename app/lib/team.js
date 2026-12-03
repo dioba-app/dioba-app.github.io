@@ -29,8 +29,8 @@ function fields(f) {
   const starts = f.starts === 'after' ? 'after' : 'first';
   const flatWhen = f.flat_when === 'monthly' ? 'monthly' : 'once';
   const share = num(f.share_pct, { min: 0, max: 100 }) ?? 0;
-  const cap = num(f.cap, { min: 0, max: 1e10 });
-  const flat = num(f.flat, { min: 0, max: 1e10 });
+  const cap = num(f.cap, { min: 0, max: 1e10, money: true });
+  const flat = num(f.flat, { min: 0, max: 1e10, money: true });
   return {
     name, role: String(f.role || '').trim().slice(0, 80), email, share_pct: share, starts,
     cap_cents: cap == null ? null : Math.round(cap * 100), flat_cents: flat == null || flat === 0 ? null : Math.round(flat * 100), flat_when: flatWhen

@@ -7,21 +7,29 @@
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** A typed number: 1250.5, 1,250.50, 1.250,50, 1 250,50 and 0,30 all work. Empty = null. */
-function num(v, { min = -Infinity, max = Infinity } = {}) {
+/**
+ * A typed number: 1250.5, 1,250.50, 1.250,50, 1 250,50 and 0,30 all work. Empty = null.
+ * One separator is a decimal point (12,5 and 1,085 as a rate), except in money, where one followed by exactly
+ * three digits groups thousands (1.250 and 1,250 are both 1250).
+ */
+function num(v, { min = -Infinity, max = Infinity, money = false } = {}) {
   let s = String(v == null ? '' : v).trim().replace(/[\s '’]/g, '').replace(/^[€$£]|[€$£]$/g, '');
   if (s === '') return null;
   const neg = s.startsWith('-');
   if (neg) s = s.slice(1);
   const dot = s.lastIndexOf('.'), comma = s.lastIndexOf(',');
   if (dot >= 0 && comma >= 0) s = dot > comma ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');   // the last one is the decimal point
-  else if (comma >= 0) s = (s.split(',').length === 2 && (/,\d{1,2}$/.test(s) || /^0,/.test(s))) ? s.replace(',', '.') : s.replace(/,/g, '');   // 0,925 is a rate
-  else if (s.split('.').length > 2) s = s.replace(/\./g, '');
+  else if (dot >= 0 || comma >= 0) {
+    const parts = s.split(dot >= 0 ? '.' : ',');
+    const groups = parts.slice(1).every((p) => /^\d{3}$/.test(p));
+    const thousands = groups && (parts.length > 2 || (money && /^[1-9]\d{0,2}$/.test(parts[0])));
+    s = thousands ? parts.join('') : parts.length > 2 ? 'x' : parts.join('.');
+  }
   const n = /^\d*\.?\d+$/.test(s) ? Number(s) * (neg ? -1 : 1) : NaN;
   if (!Number.isFinite(n) || n < min || n > max) throw new Error('"' + String(v).slice(0, 20) + '" is not a valid number here.');
   return n;
 }
-const cents = (v) => { const n = num(v, { min: -1e10, max: 1e10 }); return n == null ? null : Math.round(n * 100); };
+const cents = (v) => { const n = num(v, { min: -1e10, max: 1e10, money: true }); return n == null ? null : Math.round(n * 100); };
 
 function currency(db, studioId) {
   db.prepare('INSERT OR IGNORE INTO studio_settings (studio_id) VALUES (?)').run(studioId);
