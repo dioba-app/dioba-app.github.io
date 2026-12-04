@@ -69,14 +69,14 @@ export function run(opts) {
   if (capture) window.__diobaCanvas = renderer.domElement;
 
   var scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xF6F7F9);
+  scene.background = null;   // transparent: the page's headline shows behind the scene
   scene.add(new THREE.AmbientLight(0xffffff, 1.35));
   var sun = new THREE.DirectionalLight(0xffffff, 2.0);
   sun.position.set(-4, 9, 6);
   scene.add(sun);
 
   // ---------- Materials ----------
-  var INK = 0x1A2740;
+  var INK = 0x2B1E17;
   var ramp = new THREE.DataTexture(new Uint8Array([150, 210, 255]), 3, 1, THREE.RedFormat);
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.generateMipmaps = false; ramp.needsUpdate = true;
   function toon(o) { return new THREE.MeshToonMaterial(Object.assign({ gradientMap: ramp }, o)); }
@@ -296,13 +296,19 @@ export function run(opts) {
     var hostBox = host.getBoundingClientRect();
     var pot = hud.querySelector('.hud-pot');
     var potBox = pot ? pot.getBoundingClientRect() : null;
-    var beside = !!potBox && potBox.right - hostBox.left < w * 0.35;   // wide screens: the amount sits at the left
+    // Wide screens: the copy sits bottom left and the amount bottom right, so keep the scene centred between them
+    var copy = document.getElementById('stageCopy');
+    var copyBox = copy && getComputedStyle(copy).position === 'absolute' ? copy.getBoundingClientRect() : null;
+    var beside = !!copyBox || (!!potBox && potBox.right - hostBox.left < w * 0.35);
     var topLimit = beside ? 26 : potBox ? potBox.bottom - hostBox.top + 14 : h * 0.2;
     list.forEach(function (x) { cardH = Math.max(cardH, x.card.offsetHeight || 0); });
     rowTop = h - 20 - cardH;
     var bottomLimit = portrait && labelHost !== hud ? labelHost.getBoundingClientRect().top - hostBox.top - 12 : rowTop - 14;
-    var leftLimit = Math.max(w * (portrait ? 0.05 : 0.04), beside ? potBox.right - hostBox.left + 28 : 0);
-    var rightLimit = w - w * (portrait ? 0.05 : 0.04);
+    var side = 0;
+    if (copyBox) side = Math.max(copyBox.right - hostBox.left + 28, potBox ? hostBox.right - potBox.left + 28 : 0);
+    else if (beside) side = potBox.right - hostBox.left + 28;
+    var leftLimit = Math.max(w * (portrait ? 0.05 : 0.04), side);
+    var rightLimit = w - (copyBox ? leftLimit : w * (portrait ? 0.05 : 0.04));
     // Centre the scene in the free space (beside the amount, above the name cards)
     var cx = (leftLimit + rightLimit) / 2 - w / 2, cy = (topLimit + bottomLimit) / 2 - h / 2;
     if (Math.abs(cx) > 0.5 || Math.abs(cy) > 0.5) camera.setViewOffset(w, h, -cx, -cy, w, h); else camera.clearViewOffset();

@@ -9,7 +9,7 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="manifest" href="site.webmanifest">
-<meta name="theme-color" content="#1A2740">
+<meta name="theme-color" content="#EFE7DC">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://dioba.app/">
@@ -20,6 +20,7 @@
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Dioba: revenue-share payouts for indie game teams. An example August payout of €5,200 split between a composer, an artist, a co-developer and the studio.">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/fraunces-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/tokens.css">
 <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "Organization", "name": "Dioba", "url": "https://dioba.app/", "logo": "https://dioba.app/assets/apple-touch-icon.png", "email": "hello@dioba.app"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The web calculator and the Google Sheet are free, with no account. The automated Steam sync is free during the beta; a paid plan comes later, and you decide then whether you want it."}}, {"@type": "Question", "name": "Where are my numbers stored?", "acceptedAnswer": {"@type": "Answer", "text": "In the web calculator, only in your own browser on your own device. Nothing is sent to us. In the Google Sheet, in your own Google account. In Dioba Sync, on Dioba's server in France (EU), with your Steam key encrypted; you can delete everything with one button."}}, {"@type": "Question", "name": "Does it work for itch.io, Epic or console sales?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Type in the revenue you received from any store, and the calculator splits it the same way. Dioba Sync imports Steam by itself, and other stores from their sales report (a CSV file)."}}, {"@type": "Question", "name": "What do \"from first euro\" and \"after recoupment\" mean?", "acceptedAnswer": {"@type": "Answer", "text": "\"From first euro\" shares are paid on every euro you receive. \"After recoupment\" shares only start once an advance, or your own costs, has been paid back from revenue. Most rev-share disagreements come from never deciding which one applies."}}, {"@type": "Question", "name": "Is this legal or tax advice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Dioba calculates from the numbers and contract settings you enter. For contracts and taxes, talk to a lawyer or accountant."}}, {"@type": "Question", "name": "Who makes Dioba?", "acceptedAnswer": {"@type": "Answer", "text": "An independent developer in Croatia. The name is the Croatian word for dividing something into shares. Write any time: hello@dioba.app."}}]}]</script>
 <script src="assets/site.js"></script>
@@ -36,9 +37,9 @@
   .top { position: sticky; top: 0; z-index: 10; background: var(--paper); border-bottom: 1px solid transparent; transition: border-color 200ms; }
   .top.scrolled { border-bottom-color: var(--line); }
   .top .site-header { border-bottom: none; }
+  .top .container { max-width: 1600px; padding: 0 clamp(20px, 4vw, 72px); }
 
   /* Hero */
-  .hero-head { display: grid; grid-template-columns: 1.15fr 1fr; gap: var(--s-8); align-items: end; margin-bottom: var(--s-7); }
   .hero .h-hero { font-size: clamp(2.4rem, 4.8vw, 3.75rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 650; max-width: 14ch; }
   .hero .lead { margin-bottom: var(--s-5); }
   .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-5); }
@@ -89,7 +90,7 @@
   .rows tr.waiting td:not(:first-child) { opacity: .45; }
   .rows tr.waiting .dot { opacity: .45; }
   .rows tr.lit td { animation: lit 1400ms ease-out; }
-  @keyframes lit { from { background: #E3F0F0; } to { background: transparent; } }
+  @keyframes lit { from { background: #F3E2CF; } to { background: transparent; } }
   .wait { font-weight: 400; color: var(--ink-soft); font-size: var(--t-small); }
 
   /* Steps */
@@ -144,8 +145,7 @@
   }
   @media (max-width: 900px) {
     main > section { padding: var(--s-8) 0; }
-    .hero-head, .pair, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
-    .hero-head { margin-bottom: var(--s-7); }
+    .pair, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
     .steps { grid-template-columns: 1fr; gap: var(--s-5); }
     .plans { grid-template-columns: 1fr; }
     .plan, .plan + .plan { padding: var(--s-6) 0; border-left: none; }
@@ -165,20 +165,23 @@
     .rows .col-terms, .rows .col-sofar { display: none; }
     .statement { padding: var(--s-4); }
   }
-  /* Landing stage: 3D payout scene at the top of the page, then the logo (assets/intro3d.js) */
-  .stage { --stage-h: clamp(460px, 64vh, 620px); --stage-compact: clamp(190px, 26vh, 250px); position: relative; overflow: hidden; height: var(--stage-h); background: var(--paper); border-bottom: 1px solid var(--line); transition: height 800ms cubic-bezier(.2,.7,.2,1); }
-  .stage.compact { height: var(--stage-compact); }
+  /* Landing stage: giant two-word headline, the 3D payout (assets/intro3d.js) in front of it, copy at the side */
+  .stage { --stage-h: clamp(600px, 82vh, 760px); position: relative; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .stage-box { position: relative; height: var(--stage-h); max-width: 1600px; margin: 0 auto; }
+  .stage-words { position: absolute; left: clamp(20px, 4vw, 72px); right: clamp(20px, 4vw, 72px); top: 7%; display: flex; justify-content: space-between; align-items: baseline; gap: 1ch;
+    font: 900 clamp(5rem, 14.5vw, 14rem)/.82 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100, 'WONK' 1; letter-spacing: -0.035em; text-transform: uppercase; margin: 0; pointer-events: none; z-index: 0; }
+  .stage-words .w2 { color: var(--caramel); }
+  .stage-view { position: absolute; inset: 0; z-index: 1; }
   .stage-scene { position: absolute; inset: 0; }
-  .stage-scene canvas { position: absolute; left: 0; top: 50%; width: 100%; transform: translateY(-50%); display: block; opacity: 0; transition: opacity 800ms ease, filter 900ms ease; }
+  .stage-scene canvas { position: absolute; left: 0; top: 50%; width: 100%; transform: translateY(-50%); display: block; opacity: 0; transition: opacity 800ms ease; }
   .stage-scene canvas.ready { opacity: 1; }
-  .stage.logo .stage-scene canvas { opacity: .2; filter: blur(7px) saturate(.85); }
   .hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 180ms ease; }
-  .stage.logo .hud { opacity: 0; }
   .hud-pot { position: absolute; top: clamp(14px, 3.5vh, 30px); left: 0; right: 0; text-align: center; padding: 0 var(--s-4); }
-  @media (min-width: 900px) { .hud-pot { top: 42%; transform: translateY(-50%); left: clamp(24px, 5vw, 96px); right: auto; width: min(18vw, 260px); text-align: left; padding: 0; } .hud-pot p { line-height: 1.4; } }
-  .hud-pot b { display: block; font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 650; letter-spacing: -0.03em; line-height: 1.05; }
+  @media (min-width: 900px) { .hud-pot { top: auto; bottom: 15%; right: clamp(24px, 4vw, 72px); left: auto; width: min(22vw, 260px); text-align: right; padding: 0; } .hud-pot p { line-height: 1.4; } }
+  .hud-pot b { display: block; font: 800 clamp(1.8rem, 3.4vw, 2.6rem)/1.05 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100; letter-spacing: -0.02em; }
   .hud-pot p { margin: var(--s-1) 0 0; font-size: var(--t-small); color: var(--ink-soft); }
-  .hud-card { position: absolute; transform: translate(-50%, 0); min-width: 118px; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: 0 8px 24px -14px rgba(26,39,64,.35); opacity: 0; transition: opacity 450ms ease, border-color 300ms; }
+  .hud-pot p::before { content: "\2192\00a0"; }
+  .hud-card { position: absolute; transform: translate(-50%, 0); min-width: 118px; background: rgba(249,245,239,.94); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: 0 8px 24px -14px rgba(43,30,23,.35); opacity: 0; transition: opacity 450ms ease, border-color 300ms; }
   .hud-card.show { opacity: 1; }
   .hud-card.bump { animation: bump 260ms ease-out; }
   @keyframes bump { 40% { transform: translate(-50%, -4px); } }
@@ -191,34 +194,38 @@
   .hud-grid .hud-card.bump { animation: bumpUp 260ms ease-out; }
   @keyframes bumpUp { 40% { transform: translateY(-3px); } }
 
-  .stage-logo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-  .stage-logo svg { width: min(340px, 64vw); height: auto; overflow: visible; visibility: hidden; }
-  .stage.logo .stage-logo svg { visibility: visible; }
-  .stage-logo .lg-wedge, .stage-logo .lg-stem, .stage-logo .lg-word { opacity: 0; }
-  .stage.logo .lg-wedge { transform-box: view-box; animation: lgWedge 650ms cubic-bezier(.2,.9,.25,1.25) forwards; }
-  .stage.logo .lg-stem { transform-box: fill-box; transform-origin: 50% 100%; animation: lgStem 520ms cubic-bezier(.2,.8,.2,1) forwards; }
-  .stage.logo .lg-word { animation: lgWord 600ms cubic-bezier(.2,.8,.2,1) forwards; }
-  @keyframes lgWedge { from { opacity: 0; transform: scale(.15) rotate(-60deg); } to { opacity: 1; transform: none; } }
-  @keyframes lgStem { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: none; } }
-  @keyframes lgWord { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .stage-copy { position: absolute; z-index: 2; left: clamp(24px, 4vw, 72px); bottom: 12%; width: min(24vw, 310px); }
+  .crumb { font-size: var(--t-micro); font-weight: 600; color: var(--ink-soft); margin: 0 0 var(--s-3); }
+  .crumb span { margin: 0 6px; color: var(--line); }
+  .stage-lead { margin: 0 0 var(--s-5); color: var(--ink-soft); font-size: 0.95rem; line-height: 1.55; }
+  .stage-copy .cta-row { gap: var(--s-3); flex-wrap: nowrap; }
+  .stage-copy .hero-note { margin: var(--s-4) 0 0; font-size: var(--t-micro); }
 
   .stage-controls { position: absolute; right: var(--s-4); bottom: var(--s-4); display: flex; gap: var(--s-2); }
   .stage-controls [hidden] { display: none; }
-  .stage-controls .btn { background: rgba(255,255,255,.92); }
+  .stage-controls .btn { background: rgba(249,245,239,.92); }
   .stage.static .stage-scene, .stage.static .hud { display: none; }
-  @media (prefers-reduced-motion: reduce) {
-    .stage { height: var(--stage-compact); }
-    .stage-logo .lg-wedge, .stage-logo .lg-stem, .stage-logo .lg-word { opacity: 1 !important; }
+  .stage.static .stage-box { height: clamp(440px, 60vh, 560px); }
+  @media (max-width: 899px) {
+    .stage-box { height: auto; padding: var(--s-5) 0 var(--s-4); display: flex; flex-direction: column; }
+    .stage-copy { order: 2; margin-top: var(--s-5); }
+    .stage-view { order: 3; }
+    .stage-words { position: static; padding: 0 var(--s-5); font-size: clamp(3rem, 13.5vw, 7rem); justify-content: center; gap: .3em; }
+    .stage-view { position: relative; inset: auto; height: 560px; margin-top: -12px; }
+    .stage-copy { position: static; width: auto; max-width: 34rem; padding: 0 var(--s-5); text-align: center; align-self: center; }
+    .stage-copy .cta-row { justify-content: center; }
+    .stage-copy .crumb { display: none; }
+    .stage.static .stage-view { display: none; }
+    .stage.static .stage-box { height: auto; padding-top: var(--s-7); }
+    .stage.static .stage-copy { margin-top: var(--s-6); }
   }
   @media (max-width: 640px) {
-    .stage { --stage-h: 620px; --stage-compact: 200px; }
-    .hud-pot b { font-size: 1.6rem; }
+    .stage-view { height: 540px; }
+    .hud-pot b { font-size: 1.7rem; }
     .hud-card { min-width: 0; padding: 6px 9px; }
     .hud-card .rl { display: none; }
     .hud-card .amt { font-size: 0.95rem; }
     .stage-controls { left: 0; right: 0; justify-content: center; bottom: var(--s-3); }
-    .stage.logo .stage-controls { left: auto; right: var(--s-3); justify-content: flex-end; }
-    .stage.logo .stage-logo { align-items: flex-start; padding-top: 44px; }
   }
 </style>
 </head>
@@ -238,33 +245,34 @@
   </div>
 </div>
 
-<section class="stage" id="stage" aria-label="Animated example: a month's revenue of €5,200 split between four people">
-  <div class="stage-scene" id="introScene"></div>
-  <div class="hud" id="introHud" aria-hidden="true">
-    <div class="hud-pot"><b id="potAmount">€5,200.00</b><p id="potLabel">Revenue received in August</p></div>
-  </div>
-  <div class="stage-logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 317.8 92.0" width="318" height="92" focusable="false"><defs><mask id="lgGaps" maskUnits="userSpaceOnUse" x="0" y="0" width="317.8" height="92.0"><rect width="317.8" height="92.0" fill="#fff"/><line x1="35.36" y1="56.60" x2="26.21" y2="90.76" stroke="#000" stroke-width="5.40"/><line x1="35.36" y1="56.60" x2="33.51" y2="21.29" stroke="#000" stroke-width="5.40"/><line x1="35.36" y1="56.60" x2="69.52" y2="65.75" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="264.52" y2="90.76" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="271.82" y2="21.29" stroke="#000" stroke-width="5.40"/><line x1="273.67" y1="56.60" x2="307.82" y2="65.75" stroke="#000" stroke-width="5.40"/></mask></defs><g mask="url(#lgGaps)"><path d="M35.36,56.60 L26.73,88.82 A33.36,33.36 0 0 1 33.61,23.29 Z" fill="#D99A2B" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:0ms"/><path d="M35.36,56.60 L33.61,23.29 A33.36,33.36 0 0 1 67.58,65.23 Z" fill="#22797A" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:90ms"/><path d="M35.36,56.60 L67.58,65.23 A33.36,33.36 0 0 1 26.73,88.82 Z" fill="#7D8BA3" class="lg-wedge" style="transform-origin:35.36px 56.6px;animation-delay:180ms"/><path d="M273.67,56.60 L265.03,88.82 A33.36,33.36 0 0 1 271.92,23.29 Z" fill="#D99A2B" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:520ms"/><path d="M273.67,56.60 L271.92,23.29 A33.36,33.36 0 0 1 305.89,65.23 Z" fill="#22797A" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:610ms"/><path d="M273.67,56.60 L305.89,65.23 A33.36,33.36 0 0 1 265.03,88.82 Z" fill="#7D8BA3" class="lg-wedge" style="transform-origin:273.67px 56.6px;animation-delay:700ms"/></g><rect x="58.03" y="4.28" width="19.44" height="84.00" rx="2.33" fill="#6E3D7C" class="lg-stem" style="animation-delay:260ms"/><rect x="296.34" y="23.24" width="19.44" height="65.04" rx="2.33" fill="#6E3D7C" class="lg-stem" style="animation-delay:780ms"/><path d="M84.18799999999999 88.28V24.92H103.62799999999999V88.28ZM93.788 20.36Q88.268 20.36 85.328 18.019999999999996Q82.388 15.679999999999993 82.388 11.239999999999995Q82.388 6.679999999999993 85.328 4.339999999999996Q88.268 2.0 93.788 2.0Q99.428 2.0 102.368 4.399999999999999Q105.30799999999999 6.799999999999997 105.30799999999999 11.239999999999995Q105.30799999999999 15.560000000000002 102.368 17.96Q99.428 20.36 93.788 20.36Z M138.188 89.96000000000001Q129.06799999999998 89.96000000000001 121.98799999999999 86.30000000000001Q114.90799999999999 82.64 110.94799999999998 75.25999999999999Q106.98799999999999 67.88 106.98799999999999 56.72Q106.98799999999999 45.080000000000005 111.12799999999999 37.7Q115.26799999999999 30.32 122.40799999999999 26.780000000000005Q129.54799999999997 23.24000000000001 138.54799999999997 23.24000000000001Q147.908 23.24000000000001 154.928 26.900000000000006Q161.94799999999998 30.560000000000002 165.84799999999998 37.94Q169.748 45.32 169.748 56.6Q169.748 68.24000000000001 165.608 75.62Q161.468 83.0 154.32799999999997 86.48Q147.188 89.96000000000001 138.188 89.96000000000001ZM138.66799999999998 75.68Q142.38799999999998 75.68 144.908 73.58000000000001Q147.428 71.48 148.748 67.4Q150.06799999999998 63.32 150.06799999999998 57.68000000000001Q150.06799999999998 51.440000000000005 148.628 47.18000000000001Q147.188 42.92 144.488 40.64Q141.78799999999998 38.36 137.94799999999998 38.36Q134.34799999999998 38.36 131.82799999999997 40.46Q129.308 42.56 127.98799999999999 46.64Q126.66799999999998 50.720000000000006 126.66799999999998 56.480000000000004Q126.66799999999998 65.6 129.84799999999998 70.64Q133.028 75.68 138.66799999999998 75.68Z M211.14799999999997 89.96000000000001Q205.748 89.96000000000001 201.66799999999998 87.56Q197.58799999999997 85.16 194.88799999999998 80.42Q192.188 75.68 190.868 68.72H190.028V88.28H173.10799999999998V65.96000000000001V4.280000000000001H192.54799999999997V22.88000000000001Q192.54799999999997 26.120000000000005 192.248 29.840000000000003Q191.94799999999998 33.56 191.408 37.52Q190.868 41.480000000000004 190.14799999999997 45.56H191.22799999999998Q192.308 37.64 195.06799999999998 32.72Q197.82799999999997 27.800000000000004 202.14799999999997 25.520000000000007Q206.468 23.24000000000001 211.98799999999997 23.24000000000001Q219.06799999999998 23.24000000000001 224.28799999999998 26.840000000000007Q229.50799999999998 30.440000000000005 232.38799999999998 37.64Q235.26799999999997 44.84 235.26799999999997 55.760000000000005Q235.26799999999997 67.4 232.08799999999997 74.96000000000001Q228.908 82.52 223.44799999999998 86.24000000000001Q217.98799999999997 89.96000000000001 211.14799999999997 89.96000000000001ZM204.308 74.48Q207.908 74.48 210.428 72.14Q212.94799999999998 69.8 214.26799999999997 65.9Q215.58799999999997 62.0 215.58799999999997 57.32000000000001Q215.58799999999997 52.64 214.38799999999998 48.56Q213.188 44.480000000000004 210.66799999999998 41.96000000000001Q208.14799999999997 39.440000000000005 204.308 39.440000000000005Q202.628 39.440000000000005 200.88799999999998 40.040000000000006Q199.14799999999997 40.64 197.64799999999997 41.900000000000006Q196.14799999999997 43.160000000000004 194.94799999999998 45.14Q193.748 47.120000000000005 193.028 49.940000000000005Q192.308 52.760000000000005 192.308 56.36V57.2Q192.308 61.64 193.32799999999997 64.88Q194.34799999999998 68.12 196.02799999999996 70.28Q197.70799999999997 72.44 199.868 73.46000000000001Q202.028 74.48 204.308 74.48Z" fill="#1A2740" class="lg-word" style="animation-delay:360ms"/></svg></div>
-  <div class="stage-controls">
+<section class="stage" id="stage" aria-labelledby="hero-title">
+  <div class="stage-box">
+    <h1 class="stage-words" id="hero-title"><span class="w1">Fair</span> <span class="w2">share</span><span class="sr-only">: revenue-share payouts for indie game teams</span></h1>
+    <div class="stage-view">
+      <div class="stage-scene" id="introScene" role="img" aria-label="Animated example: a month's revenue of €5,200 split between four people"></div>
+      <div class="hud" id="introHud" aria-hidden="true">
+        <div class="hud-pot"><b id="potAmount">€5,200.00</b><p id="potLabel">Revenue received in August</p></div>
+      </div>
+      <div class="stage-controls">
     <button class="btn btn-sm" id="skipIntro" type="button" hidden>Skip animation</button>
     <button class="btn btn-sm" id="replayIntro" type="button" hidden>Replay</button>
+      </div>
+    </div>
+    <div class="stage-copy" id="stageCopy">
+      <p class="crumb" aria-hidden="true">Indie game teams<span>/</span>Revenue share</p>
+      <p class="stage-lead">Dioba works out what every composer, artist and co-developer is owed each month, with advances, recoupment and caps, and gives each of them a statement they can check.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
+        <a class="btn-circle" href="#how" aria-label="See how it works"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h11M10 4.5 14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      </div>
+      <p class="hero-note small">Free, with no account. Your numbers stay in your browser. Prefer spreadsheets? <a data-link="download" href="#pricing">Get the Google Sheet</a>.</p>
+    </div>
   </div>
 </section>
 
 <div class="container">
   <main>
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-head">
-        <h1 class="h-hero" id="hero-title">Revenue-share payouts for indie game teams</h1>
-        <div>
-          <p class="lead">Dioba works out what every composer, artist and co-developer is owed each month, with advances, recoupment and caps, and gives each of them a statement they can check.</p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="calculator/">Open the free calculator</a>
-            <a class="text-link" data-link="download" href="#pricing">Get the Google Sheet</a>
-          </div>
-          <p class="hero-note small">Free, with no account. Your numbers stay in your browser.</p>
-        </div>
-      </div>
-
+    <section class="hero" aria-label="Example ledger">
       <figure class="ledger" id="ledger" aria-label="Example ledger: an indie team's revenue from January to August 2026, a €10,000 advance being paid back, and what each person is owed each month">
         <div class="ledger-bar">
           <p class="ledger-title" style="margin:0">Example team <span>2026</span></p>
@@ -453,7 +461,6 @@
     stage.classList.remove('logo'); void stage.offsetWidth; stage.classList.add('logo');
     skipBtn.hidden = true;
     replayBtn.hidden = stage.classList.contains('static');
-    if (window.scrollY < 40) stage.classList.add('compact');
     resolveIntro();
   }
   function goStatic() { stage.classList.add('static'); if (api) { api.teardown(); api = null; } state = 'idle'; showLogo(); }
@@ -500,7 +507,7 @@
 </script>
 <script type="module">
   // ?v= makes browsers fetch the new file after an update instead of a cached copy
-  window.diobaLoad3D = function () { return import('./assets/intro3d.js?v=20261202l'); };
+  window.diobaLoad3D = function () { return import('./assets/intro3d.js?v=20261204a'); };
   window.dispatchEvent(new Event('dioba-3d-ready'));
 </script>
 <script>

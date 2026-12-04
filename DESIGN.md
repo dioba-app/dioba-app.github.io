@@ -8,40 +8,48 @@ All values live in `assets/tokens.css`. Pages use the variable names, never raw 
 
 ## Color
 
+Warm paper, espresso ink and one caramel accent (direction: retro coffee-shop product page the owner picked from Pinterest, Dec 2026).
+
 | Token | Value | Role |
 |---|---|---|
-| `--paper` | `#F6F7F9` | Page background |
-| `--surface` | `#FFFFFF` | Cards, inputs, statements |
-| `--ink` | `#1A2740` | Body text, headings, dark sections |
-| `--ink-soft` | `#4A5670` | Secondary text, hints (7:1 on paper) |
-| `--line` | `#DCE1E8` | Borders of cards and inputs |
-| `--rule` | `#ECEFF3` | Table and statement row dividers |
-| `--primary` | `#22797A` | Main buttons, links, "payable" figures (white text on it: 5.1:1) |
-| `--primary-hover` | `#1A6364` | Hover and pressed state of primary |
-| `--accent` | `#D99A2B` | Only the founding/beta call to action on dark, and the focus ring on dark blocks. Text on it is ink |
-| `--error` | `#A3392B` | Errors and warnings (e.g. shares over 100%) |
-| `--seg-1..4` | `#6E3D7C`, `#22797A`, `#D99A2B`, `#5F6C85` | Split-bar segments and chart series only. White text passes 4.5:1 on 1, 2 and 4; use ink on 3 |
-| `--recoup` | `#AEB8C8` | "Paying back the advance" in charts. Light, so it differs from primary by lightness, not only hue |
+| `--paper` | `#EFE7DC` | Page background |
+| `--surface` | `#F9F5EF` | Cards, inputs, statements |
+| `--ink` | `#2B1E17` | Body text, headings (13:1 on paper) |
+| `--ink-soft` | `#66544A` | Secondary text, hints (5.8:1 on paper) |
+| `--line` | `#D9CBBB` | Borders of cards and inputs |
+| `--rule` | `#E6DACB` | Table and statement row dividers |
+| `--primary` | `#2B1E17` | Pill buttons, "payable" figures. Text on it is `--surface` |
+| `--primary-hover` | `#4A3628` | Hover and pressed state of primary |
+| `--caramel` | `#B5652E` | The second hero word only (display size; 3.5:1 on paper, so never body text) |
+| `--accent-text` | `#9A5124` | Link hover and any caramel text at body size (4.8:1) |
+| `--accent` | `#D98B52` | Founding/beta CTA on dark and the focus ring on dark. Text on it is ink (6:1) |
+| `--error` | `#A3392B` | Errors and warnings |
+| `--seg-1..4` | `#6E3D7C`, `#22797A`, `#D99A2B`, `#5F6C85` | Split-bar segments, chart series and the 3D stands (the logo's colours) |
+| `--recoup` | `#C9B8A6` | "Paying back the advance" in charts |
 
-Rules: one primary color for actions. The accent appears at most once per screen. No gradients. Light mode only for now.
+Rules: one caramel moment per screen. No gradients. Light mode only for now.
 
 ## Typography
 
-- **System UI sans** (SF Pro on Apple, Segoe UI on Windows, Roboto on Android) for everything. No web fonts to load; numbers use tabular figures.
-- Headings 600–650 weight with slight negative tracking; body 400; labels and buttons 600. Never 800.
+- **Fraunces** (variable, self-hosted in `assets/fonts/`, OFL) for page and section headings: weight 760, `'opsz' 144, 'SOFT' 100`. The hero words use weight 900 with `'WONK' 1`, uppercase, the only all-caps text on the site.
+- **System UI sans** for body, labels, buttons, card headings (`.h3`) and every number (tabular figures).
 
 | Token | Size / line height | Use |
 |---|---|---|
-| `--t-hero` | clamp(2.25rem, 4.4vw, 3.4rem) / 1.08 | Hero headline only |
-| `--t-h1` | 2rem / 1.15 | Page titles (app, legal pages) |
-| `--t-h2` | clamp(1.6rem, 2.6vw, 2.1rem) / 1.18 | Section headings |
-| `--t-h3` | 1.125rem / 1.35 | Card and step headings |
+| hero words | clamp(5rem, 14.5vw, 14rem) / .82 | Homepage "Fair share" only |
+| `--t-h1` | 2.25rem / 1.08 | Page titles |
+| `--t-h2` | clamp(1.8rem, 3vw, 2.5rem) / 1.08 | Section headings |
+| `--t-h3` | 1.125rem / 1.35 | Card and step headings (sans) |
 | `--t-lead` | 1.15rem / 1.55 | Intro paragraphs |
 | `--t-body` | 1rem (16px) / 1.6 | Body text |
-| `--t-small` | 0.9rem / 1.5 | Hints, captions, footer |
-| `--t-micro` | 0.8rem / 1.45 | Fine print on statements |
+| `--t-small` | 0.875rem / 1.5 | Hints, captions, footer |
+| `--t-micro` | 0.78rem / 1.45 | Fine print, breadcrumb |
 
-Lines stay under 70 characters (`--measure: 36rem`). Sentence case everywhere; no all-caps labels.
+Lines stay under 70 characters (`--measure: 36rem`). Sentence case everywhere except the hero words.
+
+## Homepage hero
+
+Two giant words, "FAIR" (ink) and "SHARE" (caramel), across the top. The 3D payout plays in front of them on a transparent canvas, so the jar overlaps the words. Copy, the pill CTA and a circle-arrow button sit bottom left; the revenue amount sits bottom right. On phones the words, copy and CTA come first and the animation follows.
 
 ## Spacing
 
@@ -53,7 +61,7 @@ Lines stay under 70 characters (`--measure: 36rem`). Sentence case everywhere; n
 
 ## Shape and depth
 
-- Radius: `--r-sm` 6px (inputs), `--r-md` 8px (buttons), `--r-lg` 10px (cards), `--r-xl` 12px (panels, plans).
+- Radius: `--r-sm` 8px (inputs), `--r-md` pill (buttons), `--r-lg` 14px (cards), `--r-xl` 20px (panels, plans). `.btn-circle` is a 46px round arrow button next to a main CTA.
 - Depth comes from the surface/paper contrast and 1px borders. One soft shadow is allowed, on the hero product panel only.
 
 ## Components
