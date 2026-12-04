@@ -118,6 +118,18 @@
     .scroll-hint { display: block; }
   }
   .scroll-hint { display: none; font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-2) 0 0; }
+  .import-panel { margin-top: var(--s-4); padding: var(--s-4) var(--s-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); }
+  .import-panel .import-title { font-weight: 700; margin: 0 0 var(--s-3); overflow-wrap: anywhere; }
+  .import-panel .hint { padding-left: 0; margin: var(--s-3) 0; }
+  .import-panel .fields select { max-width: 16rem; }
+  .import-panel .fields input[type=number] { width: 8rem; }
+  .imp-preview { max-height: 16rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .imp-preview table { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
+  .imp-preview th, .imp-preview td { padding: 6px 12px; border-bottom: 1px solid var(--rule); text-align: left; }
+  .imp-preview th { position: sticky; top: 0; background: var(--surface); color: var(--ink-soft); font-weight: 600; }
+  .imp-preview .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .imp-error { color: var(--error); font-size: var(--t-small); font-weight: 600; margin: var(--s-3) 0 0; }
+  .imp-error.note { color: var(--ink-soft); font-weight: 400; }
   @media print {
     @page { margin: 18mm; }
     html, body { background: #fff; min-height: 0; height: auto; }
@@ -188,6 +200,30 @@
       <div class="row-actions">
         <button class="btn btn-sm" id="addMonth" type="button">Add month</button>
         <button class="btn btn-sm" id="removeMonth" type="button">Remove last month</button>
+        <button class="btn btn-sm" id="importCsv" type="button">Import a sales report (CSV)</button>
+        <input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" hidden>
+        <span class="status" id="impStatus" role="status" aria-live="polite"></span>
+      </div>
+      <p class="hint" style="margin-top:var(--s-3)">Import adds up a store's sales report per month: Steam, itch.io, Epic, a console store or a publisher's statement. The file is read here in your browser. It isn't uploaded or kept anywhere; only the monthly totals are saved, in this browser, like everything you type.</p>
+      <div class="import-panel" id="importPanel" hidden>
+        <p class="import-title" id="impTitle"></p>
+        <div class="fields">
+          <label class="field">Date column <select id="impDate"></select></label>
+          <label class="field">Amount column <select id="impAmount"></select></label>
+          <label class="field">Dates are written
+            <select id="impFormat"><option value="auto">Work it out</option><option value="dmy">Day first (31/12/2026)</option><option value="mdy">Month first (12/31/2026)</option><option value="ymd">Year first (2026-12-31)</option></select>
+          </label>
+          <label class="field">Exchange rate <input id="impRate" type="number" min="0" step="any" inputmode="decimal" value="1"></label>
+          <label class="field">Store's cut % <input id="impCut" type="number" min="0" max="100" step="any" inputmode="decimal" value="0"></label>
+        </div>
+        <p class="hint">Exchange rate: what one unit of the report's currency is worth in yours (1 if it's the same). Store's cut: only if the amounts are before the store's fee, for example 30 for Steam's gross sales.</p>
+        <div class="imp-preview" id="impPreview"></div>
+        <p class="imp-error" id="impError" role="alert"></p>
+        <div class="row-actions">
+          <button class="btn btn-primary btn-sm" id="impApply" type="button">Use these months</button>
+          <button class="btn btn-sm" id="impCancel" type="button">Cancel</button>
+        </div>
+        <p class="hint" style="margin-bottom:0">This replaces the months above, and the first month in step 1. You can undo it.</p>
       </div>
     </section>
 
@@ -269,6 +305,7 @@
 </div>
 
 <script src="engine.js"></script>
+<script src="csv.js"></script>
 <script>
 (function () {
   var KEY = 'dioba-calc-v1';
@@ -502,12 +539,14 @@
   document.getElementById('addMonth').onclick = function () { state.revenue.push(0); renderMonths(); update(); };
   document.getElementById('removeMonth').onclick = function () { if (state.revenue.length > 1) { state.revenue.pop(); renderMonths(); update(); } };
   document.getElementById('loadExample').onclick = function () { undoState = JSON.parse(JSON.stringify(state)); state = DiobaEngine.exampleInput(); renderInputs(); update(); setStatus('Example loaded.', true); };
-  var statusEl = document.getElementById('status'), undoState = null;
-  function setStatus(msg, undo) {
-    statusEl.innerHTML = ''; statusEl.appendChild(document.createTextNode(msg));
+  var undoState = null;
+  function setStatus(msg, undo, where) {
+    var statusEl = document.getElementById(where || 'status');
+    document.getElementById('status').innerHTML = ''; document.getElementById('impStatus').innerHTML = '';
+    statusEl.appendChild(document.createTextNode(msg));
     if (undo) {
       var b = el('button', { class: 'btn-quiet btn', type: 'button' }, 'Undo');
-      b.onclick = function () { state = undoState; undoState = null; renderInputs(); update(); setStatus('Restored.'); };
+      b.onclick = function () { state = undoState; undoState = null; renderInputs(); update(); setStatus('Restored.', false, where); };
       statusEl.appendChild(document.createTextNode(' ')); statusEl.appendChild(b);
     }
   }
@@ -516,6 +555,86 @@
   document.getElementById('stMonth').onchange = function () { renderStatement(DiobaEngine.compute(state)); };
   document.getElementById('print').onclick = function () { window.print(); };
   document.getElementById('csv').onclick = csv;
+
+  // Importing a sales report: read and added up in this browser only (csv.js), never uploaded or stored.
+  var CSV = window.DiobaCsv, imp = null, MAX_FILE = 5 * 1024 * 1024;
+  var impPanel = document.getElementById('importPanel'), impApply = document.getElementById('impApply');
+  function ymLabel(k) { return MONTHS[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4); }
+  function closeImport() { imp = null; impPanel.hidden = true; document.getElementById('impPreview').innerHTML = ''; }
+  function impOptions() {
+    var o = { date_col: +document.getElementById('impDate').value, amount_col: +document.getElementById('impAmount').value,
+              filter_col: null, filter_value: '', date_format: document.getElementById('impFormat').value };
+    var rate = parseFloat(document.getElementById('impRate').value), cut = parseFloat(document.getElementById('impCut').value);
+    o.rate = rate > 0 ? rate : 1;
+    o.cut = cut > 0 ? Math.min(cut, 100) : 0;
+    if (o.date_format === 'auto') o.date_format = CSV.detectFormat(imp.parsed.rows.map(function (r) { return r[o.date_col]; }));
+    return o;
+  }
+  function impPreview() {
+    var box = document.getElementById('impPreview'), err = document.getElementById('impError');
+    box.innerHTML = ''; err.textContent = ''; err.classList.remove('note'); impApply.disabled = true; imp.result = null;
+    var o = impOptions();
+    if (o.date_col === o.amount_col) { err.textContent = 'The date and amount columns must be different.'; return; }
+    var t = CSV.totals(imp.parsed, o);
+    if (!t.months.length) { err.textContent = 'No row has both a date and an amount in these columns. Pick other columns.'; return; }
+    imp.result = t; impApply.disabled = false;
+    var table = el('table'), head = el('tr');
+    ['Month', 'Rows', 'Revenue'].forEach(function (h, i) { head.appendChild(el('th', i ? { class: 'num' } : {}, h)); });
+    table.appendChild(head);
+    t.months.forEach(function (m) {
+      var tr = el('tr');
+      tr.appendChild(el('td', {}, ymLabel(m.month))); tr.appendChild(el('td', { class: 'num' }, String(m.rows)));
+      tr.appendChild(el('td', { class: 'num' }, money(m.cents / 100))); table.appendChild(tr);
+    });
+    var total = el('tr');
+    total.appendChild(el('th', {}, 'Total')); total.appendChild(el('th', { class: 'num' }, String(t.used))); total.appendChild(el('th', { class: 'num' }, money(t.total / 100)));
+    table.appendChild(total);
+    box.appendChild(table);
+    if (t.skipped) err.classList.add('note'), err.textContent =t.skipped + (t.skipped === 1 ? ' row was' : ' rows were') + ' left out: no date or amount in the chosen columns (often total or blank lines).';
+  }
+  document.getElementById('importCsv').onclick = function () { document.getElementById('csvFile').click(); };
+  document.getElementById('csvFile').onchange = function (e) {
+    var file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    closeImport();
+    if (file.size > MAX_FILE) { setStatus('That file is larger than 5 MB. Export a shorter period.', false, 'impStatus'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed;
+      try { parsed = CSV.parse(CSV.decode(new Uint8Array(reader.result))); }
+      catch (err) { setStatus(err.message || 'That file couldn\'t be read as a CSV.', false, 'impStatus'); return; }
+      imp = { name: file.name, parsed: parsed };
+      var g = CSV.guess(parsed);
+      ['impDate', 'impAmount'].forEach(function (id) {
+        var sel = document.getElementById(id); sel.innerHTML = '';
+        parsed.header.forEach(function (h, i) { sel.appendChild(el('option', { value: i }, h)); });
+      });
+      document.getElementById('impDate').value = String(g.date_col);
+      document.getElementById('impAmount').value = String(g.amount_col);
+      document.getElementById('impFormat').value = 'auto';
+      document.getElementById('impRate').value = '1'; document.getElementById('impCut').value = '0';
+      document.getElementById('impTitle').textContent = file.name + ': ' + parsed.rows.length + ' row' + (parsed.rows.length === 1 ? '' : 's') + '. Check the columns and the months below.';
+      setStatus('', false, 'impStatus');
+      impPanel.hidden = false;
+      impPreview();
+      document.getElementById('impDate').focus();
+    };
+    reader.onerror = function () { setStatus('That file couldn\'t be read.', false, 'impStatus'); };
+    reader.readAsArrayBuffer(file);
+  };
+  ['impDate', 'impAmount', 'impFormat'].forEach(function (id) { document.getElementById(id).onchange = impPreview; });
+  ['impRate', 'impCut'].forEach(function (id) { document.getElementById(id).oninput = impPreview; });
+  document.getElementById('impCancel').onclick = function () { closeImport(); setStatus('Import cancelled. Nothing changed.', false, 'impStatus'); };
+  impApply.onclick = function () {
+    if (!imp || !imp.result) return;
+    var r = CSV.toRevenue(imp.result.months), name = imp.name, n = r.revenue.length;
+    var negative = r.revenue.filter(function (v) { return v < 0; }).length;
+    undoState = JSON.parse(JSON.stringify(state));
+    state.startMonth = r.startMonth;
+    state.revenue = r.revenue.map(function (v) { return v > 0 ? v : 0; });
+    closeImport(); renderInputs(); update();
+    setStatus('Imported ' + n + ' month' + (n === 1 ? '' : 's') + ' from ' + name + '.' + (negative ? ' ' + negative + ' month' + (negative === 1 ? ' was' : 's were') + ' below zero (refunds) and set to 0.' : ''), true, 'impStatus');
+  };
 
   state = load();
   renderInputs();
