@@ -113,6 +113,9 @@
 
   /* Pricing */
   .plans { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--ink); }
+  .plans-3 { grid-template-columns: repeat(3, 1fr); }
+  .plans-after { margin: var(--s-8) 0 var(--s-4); }
+  .plans-after .price-note { margin-bottom: 0; }
   .plan { padding: var(--s-6) var(--s-7) 0 0; display: flex; flex-direction: column; scroll-margin-top: 96px; }
   .plan + .plan { padding: var(--s-6) 0 0 var(--s-7); border-left: 1px solid var(--line); }
   .plan-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
@@ -147,7 +150,7 @@
     main > section { padding: var(--s-8) 0; }
     .pair, .faq-wrap { grid-template-columns: 1fr; gap: var(--s-6); }
     .steps { grid-template-columns: 1fr; gap: var(--s-5); }
-    .plans { grid-template-columns: 1fr; }
+    .plans, .plans.plans-3 { grid-template-columns: 1fr; }
     .plan, .plan + .plan { padding: var(--s-6) 0; border-left: none; }
     .plan + .plan { border-top: 1px solid var(--line); }
   }
@@ -381,9 +384,57 @@
           </div>
         </div>
       </div>
-      <p class="price-note" style="margin-top:var(--s-5)">After the beta, three plans for everyone else, paid monthly or yearly (two months free):
-        <b>Indie</b> €19 a month, for 1 game and 2 logins · <b>Studio</b> €39 a month, up to 5 games and 10 logins ·
-        <b>Publisher</b> €99 a month, unlimited games and logins with priority support. Payments, VAT and invoices are handled by Paddle.</p>
+      <div class="plans-after">
+        <h3 class="h3">Dioba Sync plans after the beta</h3>
+        <p class="price-note">Every plan has the daily Steam import, imports from any store, statements and private links. Pay monthly, or yearly for two months free. Paddle handles the payment, the VAT and your invoice, and you can change or cancel any time in Settings.</p>
+      </div>
+      <div class="plans plans-3">
+        <div class="plan">
+          <div class="plan-name"><h3 class="h3">Indie</h3></div>
+          <p class="desc">For a studio with one game</p>
+          <p class="price">€19 <span>a month</span></p>
+          <p class="price-note">or €190 a year, two months free</p>
+          <ul>
+            <li>1 game</li>
+            <li>2 logins (you and one more)</li>
+            <li>Unlimited people on the revenue share</li>
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="/studio/plans?choice=indie:monthly">Choose Indie</a>
+            <a class="text-link" href="/studio/plans?choice=indie:yearly">Pay yearly</a>
+          </div>
+        </div>
+        <div class="plan">
+          <div class="plan-name"><h3 class="h3">Studio</h3></div>
+          <p class="desc">For a studio with a few games</p>
+          <p class="price">€39 <span>a month</span></p>
+          <p class="price-note">or €390 a year, two months free</p>
+          <ul>
+            <li>Up to 5 games</li>
+            <li>10 logins, as editors or viewers</li>
+            <li>Unlimited people on the revenue share</li>
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="/studio/plans?choice=studio:monthly">Choose Studio</a>
+            <a class="text-link" href="/studio/plans?choice=studio:yearly">Pay yearly</a>
+          </div>
+        </div>
+        <div class="plan">
+          <div class="plan-name"><h3 class="h3">Publisher</h3></div>
+          <p class="desc">For publishers and bigger teams</p>
+          <p class="price">€99 <span>a month</span></p>
+          <p class="price-note">or €990 a year, two months free</p>
+          <ul>
+            <li>Unlimited games</li>
+            <li>Unlimited logins</li>
+            <li>Priority support</li>
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="/studio/plans?choice=publisher:monthly">Choose Publisher</a>
+            <a class="text-link" href="/studio/plans?choice=publisher:yearly">Pay yearly</a>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section aria-labelledby="faq-title">

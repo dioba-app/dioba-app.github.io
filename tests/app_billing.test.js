@@ -77,24 +77,44 @@ test('without Paddle settings there is no Plan panel and no pay page', async () 
   const s = await serve(paddle.config({}));
   base = 'http://127.0.0.1:' + s.address().port;
   const o = await login(A);
-  assert.doesNotMatch((await req('GET', '/studio/', { cookie: o.cookie })).body, /id="plan"/);
+  assert.doesNotMatch((await req('GET', '/studio/settings', { cookie: o.cookie })).body, /id="plan"/);
+  assert.match((await req('GET', '/studio/plans?choice=indie:monthly', { cookie: o.cookie })).body, /Plans open after the beta/);   // website buttons, before Paddle is set up
   assert.strictEqual((await req('GET', '/studio/billing/pay?_ptxn=txn_1')).status, 404);
   s.close();
 });
 
-test('a beta studio is free; the owner sees both plans, an editor sees them without buttons', async () => {
+test('the plans are on the website; Settings shows the studio\'s plan and links to them; the studio page has none', async () => {
   server = await serve(pcfg);
   base = 'http://127.0.0.1:' + server.address().port;
   owner = await login(A); editor = await login(A, edId);
-  const h = (await req('GET', '/studio/', { cookie: owner.cookie })).body;
-  assert.match(h, /id="plan"/); assert.match(h, /is in the free beta/);
-  for (const t of ['<b>Founding</b>', '10 of 10 spots left', '<b>Indie</b>', '<b>Studio</b>', '<b>Publisher</b>', '€19 a month', '€190 a year', '€39 a month', '€390 a year', '€99 a month', '€990 a year', '€99 a year']) assert.ok(h.includes(t), t);
-  assert.strictEqual((h.match(/action="\/studio\/billing\/checkout"/g) || []).length, 7);   // a button per plan and period
+  assert.doesNotMatch((await req('GET', '/studio/', { cookie: owner.cookie })).body, /id="plan"/);
+  const h = (await req('GET', '/studio/settings', { cookie: owner.cookie })).body;
+  assert.match(h, /id="plan"/); assert.match(h, /<b>Free beta<\/b>/); assert.match(h, /href="\/#pricing">See the plans/);
   assert.match(h, /This studio has 1 of 20 games and 2 of 10 logins\./);
-  const e = (await req('GET', '/studio/', { cookie: editor.cookie })).body;
-  assert.doesNotMatch(e, /action="\/studio\/billing\/checkout"/); assert.match(e, /Only the studio's owner can choose a plan/);
+  const site = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  for (const c of ['indie:monthly', 'indie:yearly', 'studio:monthly', 'studio:yearly', 'publisher:monthly', 'publisher:yearly']) assert.ok(site.includes('href="/studio/plans?choice=' + c + '"'), 'website button ' + c);
+  const e = (await req('GET', '/studio/settings', { cookie: editor.cookie })).body;
+  assert.match(e, /Only the studio's owner can choose a plan/);
   const r = await req('POST', '/studio/billing/checkout', { cookie: editor.cookie, form: { csrf: editor.csrf, choice: 'founding:yearly' } });
   assert.match(msg(r), /Only the owner of Moth Games/);
+});
+
+test('a website plan button: log in first if needed, come back to the plan, confirm, then pay', async () => {
+  const r = await req('GET', '/studio/plans?choice=studio:yearly');
+  assert.strictEqual(r.headers.location, '/studio/login?plan=studio%3Ayearly');
+  const next = r.headers['set-cookie'][0];
+  assert.match(next, /^dioba_next=%2Fstudio%2Fplans%3Fchoice%3Dstudio%3Ayearly; Path=\/studio; HttpOnly/);
+  assert.match((await req('GET', '/studio/login?plan=studio:yearly')).body, /Log in to choose the Studio plan/);
+  const login = await req('POST', '/studio/auth', { form: { token: auth.linkFor(db, A) }, headers: { Cookie: next.split(';')[0] } });
+  assert.strictEqual(login.headers.location, '/studio/plans?choice=studio:yearly');                 // straight back to the plan
+  assert.ok(login.headers['set-cookie'].some((c) => /^dioba_next=; .*Max-Age=0/.test(c)), 'the return address is used once');
+  const evil = await req('POST', '/studio/auth', { form: { token: auth.linkFor(db, A) }, headers: { Cookie: 'dioba_next=' + encodeURIComponent('https://evil.example/') } });
+  assert.strictEqual(evil.headers.location, '/studio/');                                              // never anywhere else
+  const page = await req('GET', '/studio/plans?choice=studio:yearly', { cookie: owner.cookie });
+  assert.match(page.body, /You're choosing the <b>Studio plan<\/b> for Moth Games: €390 a year/);
+  assert.match(page.body, /action="\/studio\/billing\/checkout"[\s\S]*name="choice" value="studio:yearly"/);
+  assert.match((await req('GET', '/studio/plans?choice=studio:yearly', { cookie: editor.cookie })).body, /Only the owner of Moth Games can choose its plan/);
+  assert.strictEqual((await req('GET', '/studio/plans?choice=gold:yearly')).headers.location, '/#pricing');
 });
 
 test('choosing a plan creates a Paddle transaction for its price and the studio, and goes to the pay page', async () => {
@@ -137,14 +157,15 @@ test('webhooks need Paddle\'s signature, recent; a valid one activates the plan 
   const gets = calls.filter((c) => c.path === '/subscriptions/sub_moth1').length;
   assert.strictEqual((await webhook(evt)).status, 200);                                                    // the same event again
   assert.strictEqual(calls.filter((c) => c.path === '/subscriptions/sub_moth1').length, gets, 'a repeated event is handled once');
-  const h = (await req('GET', '/studio/', { cookie: owner.cookie })).body;
-  assert.match(h, /<b>Founding plan<\/b> · €99 a year/); assert.match(h, /Renews on 2027-12-06/); assert.match(h, /Manage billing/);
+  const h = (await req('GET', '/studio/settings', { cookie: owner.cookie })).body;
+  assert.match(h, /<b>Founding plan<\/b> · €99 a year/);
+  assert.strictEqual((await req('GET', '/studio/plans?choice=indie:monthly', { cookie: owner.cookie })).headers.location.split('?')[0], '/studio/settings');   // already paying: change it in Settings assert.match(h, /Renews on 2027-12-06/); assert.match(h, /Manage billing/);
 });
 
 test('later events update the plan whatever their order; cancelling shows the end date', async () => {
   subs.sub_moth1 = Object.assign({}, subs.sub_moth1, { scheduled_change: { action: 'cancel', effective_at: '2027-12-06T10:00:00Z' } });
   await webhook({ event_id: 'evt_2', event_type: 'subscription.updated', data: { id: 'sub_moth1', status: 'active' } });
-  assert.match((await req('GET', '/studio/', { cookie: owner.cookie })).body, /Cancelled: it ends on 2027-12-06/);
+  assert.match((await req('GET', '/studio/settings', { cookie: owner.cookie })).body, /Cancelled: it ends on 2027-12-06/);
   apiDown = true;
   assert.strictEqual((await webhook({ event_id: 'evt_3', event_type: 'subscription.updated', data: { id: 'sub_moth1' } })).status, 500);
   apiDown = false;
@@ -167,8 +188,8 @@ test('after 10 founding studios only the monthly plan is offered', async () => {
   }
   const B = studios.addStudio(db, 'Late Games', 'hi@late.games');
   const b = await login(B);
-  const h = (await req('GET', '/studio/', { cookie: b.cookie })).body;
-  assert.doesNotMatch(h, /<b>Founding<\/b>/); assert.match(h, /<b>Indie<\/b>/);
+  assert.match((await req('GET', '/studio/plans?choice=founding:yearly', { cookie: b.cookie })).body, /founding spots are all taken/);
+  assert.match((await req('GET', '/studio/plans?choice=indie:monthly', { cookie: b.cookie })).body, /Continue to payment/);
   assert.match(msg(await req('POST', '/studio/billing/checkout', { cookie: b.cookie, form: { csrf: b.csrf, choice: 'founding:yearly' } })), /founding spots are all taken/);
 });
 
@@ -184,7 +205,7 @@ test('an Indie plan allows 1 game and 2 logins; more is refused, nothing is remo
   assert.match(msg(r), /Invited/);
   r = await req('POST', '/studio/people/invite', { cookie: d.cookie, form: { csrf: d.csrf, email: 'three@small.games', role: 'viewer' } });
   assert.match(msg(r), /The Indie plan includes 2 logins/);
-  const h = (await req('GET', '/studio/', { cookie: d.cookie })).body;
+  const h = (await req('GET', '/studio/settings', { cookie: d.cookie })).body;
   assert.match(h, /<b>Indie plan<\/b> · €19 a month/); assert.match(h, /1 of 1 games and 2 of 2 logins its plan includes/);
   assert.match(h, /Change plan/); assert.doesNotMatch(h, /<b>Founding<\/b>/);       // founding is only bought new
   assert.match(h, /€19 a month · <b>your plan<\/b>/);
@@ -219,7 +240,7 @@ test('once plans are required, a studio without one is read-only, but its owner 
   const h = (await req('GET', '/studio/', { cookie: c.cookie })).body;
   assert.match(h, /class="locked-bar"/); assert.match(h, /Choose a plan/);
   assert.match(h, /<main class="app viewonly">/);
-  assert.match(h, /action="\/studio\/billing\/checkout"/);                                  // the owner's way out
+  assert.match((await req('GET', '/studio/plans?choice=indie:monthly', { cookie: c.cookie })).body, /Continue to payment/);   // the owner's way out
   const g = db.prepare('SELECT id FROM games WHERE studio_id = ?').get(C).id;
   const r = await req('POST', '/studio/games/' + g + '/revenue/add', { cookie: c.cookie, form: { csrf: c.csrf, month: '2026-08', amount: '10' } });
   assert.match(msg(r), /read-only until it has a plan/);

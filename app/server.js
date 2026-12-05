@@ -135,11 +135,18 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       lastRun: db.prepare('SELECT * FROM sync_runs WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(studio.id),
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
       games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id),
-      billing: paddle.status(db, pay, studio), plans: paddle.PLANS,
-      usage: { games: games.list(db, studio.id).length, logins: people.list(db, studio.id).length },
-      people: people.list(db, studio.id), roles: people.ROLES
+      people: [], roles: people.ROLES
     }));
   }
+
+  function settingsView(res, sess, url) {
+    const studio = studioOf(sess);
+    html(res, 200, pages.settingsPage({ studio, csrf: sess.csrf, notice: noticeOf(url), currency: revenue.currency(db, studio.id), games: games.list(db, studio.id),
+      people: people.list(db, studio.id), roles: people.ROLES, billing: paddle.status(db, pay, studio), plans: paddle.PLANS,
+      usage: { games: games.list(db, studio.id).length, logins: people.list(db, studio.id).length } }));
+  }
+  const NEXT = 'dioba_next';    // where to go after logging in, when a plan button sent someone to log in first
+  const nextCookie = (v, maxAge) => NEXT + '=' + encodeURIComponent(v) + '; Path=/studio; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
 
   /** How far a studio is: has revenue, has people, has sent statements (for the Getting started checklist). */
   function progress(studioId) {
@@ -248,7 +255,26 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
 
       if (req.method === 'GET' || req.method === 'HEAD') {
         if (p === '/studio') return sess ? home(res, sess, url) : redirect(res, '/studio/login');
-        if (p === '/studio/login') return sess ? redirect(res, '/studio/') : html(res, 200, pages.loginPage());
+        if (p === '/studio/login') {
+          if (sess) return redirect(res, '/studio/');
+          const plan = url.searchParams.get('plan');
+          return html(res, 200, pages.loginPage(null, paddle.isChoice(plan) ? paddle.PLANS[plan.split(':')[0]].name : null));
+        }
+        // Where the website's plan buttons lead: log in if needed, then confirm the plan and go to Paddle's checkout
+        if (p === '/studio/plans') {
+          const choice = url.searchParams.get('choice') || '';
+          if (!paddle.isChoice(choice)) return redirect(res, '/#pricing');
+          const page = (o) => html(res, 200, pages.planChoicePage(Object.assign({ choice, plans: paddle.PLANS }, o)));
+          if (!paddle.ready(pay)) return page({ message: 'Plans open after the beta. Until then Dioba Sync is free for the studios in the beta.', links: [['Reserve a founding spot', '/reserve.html', true], ['Try the demo', '/studio/demo']] });
+          if (!sess) return redirect(res, '/studio/login?plan=' + encodeURIComponent(choice), { 'Set-Cookie': nextCookie('/studio/plans?choice=' + choice, 3600) });
+          const studio = studioOf(sess), st = paddle.status(db, pay, studio);
+          const base = { studio, csrf: sess.csrf };
+          if (studio.demo_until) return page(Object.assign(base, { message: 'The demo can\'t buy a plan. With your own account you choose one here.', links: [['Reserve a founding spot', '/reserve.html', true]] }));
+          if (studio.realRole !== 'owner') return page(Object.assign(base, { message: 'Only the owner of ' + pages.esc(studio.name) + ' can choose its plan. Ask them, or see your plan in Settings.', links: [['Settings', '/studio/settings']] }));
+          if (st.live) return redirect(res, '/studio/settings?ok=' + encodeURIComponent('You already have a plan. Change it here, under Plan.') + '#plan');
+          if (!st.offers.includes(choice)) return page(Object.assign(base, { message: choice.startsWith('founding') ? 'The founding spots are all taken. The other plans are still open.' : 'That plan isn\'t available.', links: [['Compare plans', '/#pricing', true]] }));
+          return page(base);
+        }
         // The pay page: Paddle sends the owner here with ?_ptxn=<transaction>, and Paddle.js opens the checkout. Only this
         // page may load Paddle's scripts and frames.
         if (p === '/studio/billing/pay') {
@@ -284,6 +310,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
+        if (p === '/studio/settings') return settingsView(res, sess, url);
         if (p === '/studio/history') {
           const entries = history.list(db, studio.id, { before: url.searchParams.get('before') });
           return html(res, 200, pages.historyPage({ studio, csrf: sess.csrf, games: all, entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),
@@ -373,7 +400,11 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       if (p === '/studio/auth') {
         const s = auth.consumeLogin(db, String(f.token || ''));
         if (!s) return html(res, 400, pages.messagePage('That link has expired', 'Login links work once, for 15 minutes. Ask for a new one.', ['Get a new link', '/studio/login']));
-        return redirect(res, '/studio/', { 'Set-Cookie': secure ? [setCookie(s.cookie, auth.SESSION_DAYS * 86400), OLD_COOKIE] : setCookie(s.cookie, auth.SESSION_DAYS * 86400) });
+        // Back to the plan someone was choosing when they had to log in first (only that page, never another address)
+        const next = cookies(req)[NEXT] || '';
+        const to = /^\/studio\/plans\?choice=(founding|indie|studio|publisher):(monthly|yearly)$/.test(next) ? next : '/studio/';
+        const set = [setCookie(s.cookie, auth.SESSION_DAYS * 86400)].concat(secure ? [OLD_COOKIE] : [], next ? [nextCookie('', 0)] : []);
+        return redirect(res, to, { 'Set-Cookie': set.length === 1 ? set[0] : set });
       }
 
       // Everything below needs a session and the form's CSRF token
@@ -389,50 +420,50 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       }
       // Plans: only the owner buys or manages one, and can, even while the studio is read-only without a plan
       if (p === '/studio/billing/checkout' || p === '/studio/billing/portal' || p === '/studio/billing/change') {
-        if (studio.realRole !== 'owner') return flash(res, 'Only the owner of ' + studio.name + ' can choose or change its plan.', true);
-        if (studio.demo_until) return flash(res, 'The demo can\'t buy a plan.', true);
+        if (studio.realRole !== 'owner') return flash(res, 'Only the owner of ' + studio.name + ' can choose or change its plan.', true, '/studio/settings');
+        if (studio.demo_until) return flash(res, 'The demo can\'t buy a plan.', true, '/studio/settings');
         try {
           if (p === '/studio/billing/portal') return redirect(res, await paddle.portalUrl(db, pay, payFetch, studio));
           const choice = String(f.choice || '');
           if (p === '/studio/billing/change') {
             const name = await paddle.changePlan(db, pay, payFetch, studio, choice);
             log_(null, 'Plan changed', name + ', ' + choice.split(':')[1]);
-            return flash(res, 'Changed to the ' + name + ' plan. Paddle charges or credits the difference and emails you the invoice.');
+            return flash(res, 'Changed to the ' + name + ' plan. Paddle charges or credits the difference and emails you the invoice.', false, '/studio/settings');
           }
           const url = await paddle.startCheckout(db, pay, payFetch, studio, choice, config.baseUrl);
           log_(null, 'Checkout started', paddle.PLANS[choice.split(':')[0]].name + ' plan, ' + choice.split(':')[1]);
           return redirect(res, url);
-        } catch (e) { log.error('Paddle: ' + e.message); return flash(res, e.message, true); }
+        } catch (e) { log.error('Paddle: ' + e.message); return flash(res, e.message, true, '/studio/settings'); }
       }
-      if (studio.locked) return flash(res, studio.name + ' is read-only until it has a plan. ' + (studio.realRole === 'owner' ? 'Choose one under Plan below.' : 'Ask its owner to choose one.'), true);
+      if (studio.locked) return flash(res, studio.name + ' is read-only until it has a plan. ' + (studio.realRole === 'owner' ? 'Choose one under Plan below.' : 'Ask its owner to choose one.'), true, '/studio/settings');
       // Roles: viewers change nothing; only the owner manages people and deletes the studio
-      if (!people.can(studio.role, 'change')) return flash(res, 'You can see everything in ' + studio.name + ', but only its editors and owner can change things.', true);
+      if (!people.can(studio.role, 'change')) return flash(res, 'You can see everything in ' + studio.name + ', but only its editors and owner can change things.', true, '/studio/settings');
       if ((p === '/studio/delete' || p.startsWith('/studio/people/')) && !people.can(studio.role, 'manage')) {
-        return flash(res, 'Only the owner of ' + studio.name + ' can do that.', true);
+        return flash(res, 'Only the owner of ' + studio.name + ' can do that.', true, '/studio/settings');
       }
       if (p === '/studio/people/invite' && !studio.demo_until) {
         const over = paddle.blocks(db, pay, studio, 'logins');
-        if (over) return flash(res, over, true);
+        if (over) return flash(res, over, true, '/studio/settings');
       }
       if (p === '/studio/people/invite') {
-        if (studio.demo_until) return flash(res, 'The demo can\'t invite people. With your own account, you can invite editors and viewers here.', true);
+        if (studio.demo_until) return flash(res, 'The demo can\'t invite people. With your own account, you can invite editors and viewers here.', true, '/studio/settings');
         let person;
-        try { person = people.invite(db, studio.id, f, studio.personEmail); } catch (e) { return flash(res, e.message, true); }
+        try { person = people.invite(db, studio.id, f, studio.personEmail); } catch (e) { return flash(res, e.message, true, '/studio/settings'); }
         log_(null, 'Person invited: ' + person.email, people.ROLES[person.role]);
         const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, studio.id, admin.INVITE_HOURS * 60, Date.now(), person.id);
         try {
           await send(Object.assign({ to: person.email, replyTo: studio.personEmail }, emails.memberInvite({ studio, by: studio.personEmail, role: person.role, link, hours: admin.INVITE_HOURS })));
-        } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'Added ' + person.email + ', but the invite email failed. They can log in at dioba.app/studio/login with that address.', true); }
-        return flash(res, 'Invited ' + person.email + ' as ' + people.ROLES[person.role].toLowerCase() + '. They got an email with a login link.');
+        } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'Added ' + person.email + ', but the invite email failed. They can log in at dioba.app/studio/login with that address.', true, '/studio/settings'); }
+        return flash(res, 'Invited ' + person.email + ' as ' + people.ROLES[person.role].toLowerCase() + '. They got an email with a login link.', false, '/studio/settings');
       }
       const pe = p.match(/^\/studio\/people\/(\d+)\/(role|remove)$/);
       if (pe) {
         let r;
         try { r = pe[2] === 'role' ? people.setRole(db, studio.id, pe[1], String(f.role || '')) : people.remove(db, studio.id, pe[1]); }
-        catch (e) { return flash(res, e.message, true); }
-        if (pe[2] === 'role') { log_(null, 'Role changed: ' + r.email, people.ROLES[r.role]); return flash(res, r.email + ' is now ' + people.ROLES[r.role].toLowerCase() + '.'); }
+        catch (e) { return flash(res, e.message, true, '/studio/settings'); }
+        if (pe[2] === 'role') { log_(null, 'Role changed: ' + r.email, people.ROLES[r.role]); return flash(res, r.email + ' is now ' + people.ROLES[r.role].toLowerCase() + '.', false, '/studio/settings'); }
         log_(null, 'Person removed: ' + r.email, 'logged out, and their login links stopped working');
-        return flash(res, 'Removed ' + r.email + '. They were logged out.');
+        return flash(res, 'Removed ' + r.email + '. They were logged out.', false, '/studio/settings');
       }
       if (studio.demo_until && (p === '/studio/steam/key' || p === '/studio/sync')) {
         return flash(res, 'The demo can\'t connect to Steam. With your own account, Dioba imports your Steam sales every day.', true);
@@ -466,7 +497,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (!cur) return flash(res, 'Type a currency, e.g. € or USD.', true);
         db.prepare('UPDATE studio_settings SET currency = ? WHERE studio_id = ?').run(cur, studio.id);
         if (cur !== before) log_(null, 'Currency changed', before + ' → ' + cur);
-        return flash(res, 'Saved.');
+        return flash(res, 'Saved.', false, '/studio/settings');
       }
       if (p === '/studio/games/add') {
         const over = paddle.blocks(db, pay, studio, 'games');
@@ -477,7 +508,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         return flash(res, 'Added. Set its Steam app IDs below so only its sales count.', false, '/studio/games/' + id);
       }
       if (p === '/studio/delete') {
-        if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true);
+        if (String(f.confirm || '').trim() !== 'DELETE') return flash(res, 'Type DELETE in capitals to confirm.', true, '/studio/settings');
         studios.deleteStudio(db, studio.id);
         return html(res, 200, pages.messagePage('Everything is deleted', 'Your account, Steam key and all data are gone from Dioba. You can also revoke the key in Steamworks.', ['Back to dioba.app', '/']),
           { 'Set-Cookie': setCookie('', 0) });

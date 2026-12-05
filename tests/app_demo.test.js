@@ -123,7 +123,8 @@ test('a new real studio first names its game and picks a currency; "Delete every
   const c = 'dioba_session=' + s.cookie;
   const home = await req('GET', '/studio/', { cookie: c });
   assert.match(home.body, /Welcome to Dioba Sync/);
-  assert.match(home.body, /<details class="panel danger"[^>]*><summary>Delete everything<\/summary>/);
+  assert.doesNotMatch(home.body, /Delete everything/);                                             // it lives in Settings now
+  assert.match((await req('GET', '/studio/settings', { cookie: c })).body, /<details class="panel danger"[^>]*><summary>Delete everything<\/summary>/);
   const r = await req('POST', '/studio/welcome', { cookie: c, form: { csrf: csrfOf(home.body), name: '  Lantern Keeper ', currency: '$' } });
   const game = db.prepare('SELECT * FROM games WHERE studio_id = ?').get(id);
   assert.strictEqual(game.name, 'Lantern Keeper');

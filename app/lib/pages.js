@@ -98,6 +98,7 @@ function layout(title, body, opts = {}) {
   const nav = opts.studio
     ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.demo_until ? '<span class="pill warn">Demo</span>' : opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
       (opts.studio.role === 'viewer' ? '<span class="pill" title="You can see everything but change nothing">View only</span>' : '') +
+      '<a class="nav-link" href="/studio/settings"' + (opts.settings ? ' aria-current="page"' : '') + '>Settings</a>' +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
   let top = '';
@@ -144,9 +145,9 @@ function notice(n) {
   return '<p class="notice' + (n.error ? ' err' : '') + '" role="status">' + esc(n.text) + '</p>';
 }
 
-function loginPage(n) {
+function loginPage(n, forPlan) {
   return layout('Log in', '<div style="max-width:30rem">' +
-    '<h1 class="h1">Log in to Dioba Sync</h1>' +
+    '<h1 class="h1">Log in to Dioba Sync</h1>' + (forPlan ? '<p class="notice">Log in to choose the ' + esc(forPlan) + ' plan. You\'ll come straight back to it.</p>' : '') +
     '<p class="lead" style="margin-bottom:var(--s-5)">Enter your Dioba Sync account\'s email. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
     '<form method="post" action="/studio/login" class="panel"><label class="f">Email<input class="input" type="email" name="email" required autocomplete="email" maxlength="254"></label>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form>' +
@@ -220,13 +221,37 @@ function homePage(d) {
     (apps.length ? '<p class="muted" style="margin-top:var(--s-3)">Steam apps seen in your sales: ' + apps.map((a) => esc(appNames[a]) + ' (' + esc(a) + ')').join(', ') + '.</p>' : '') +
     '<form method="post" action="/studio/games/add" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
     '<label class="f">New game<input class="input" name="name" required maxlength="80" placeholder="Game name" style="width:14rem"></label><button class="btn btn-sm" type="submit">Add game</button></form></section></div>' +
-    '<div class="grid" style="margin-top:0"><section class="panel edit-only"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
-    '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form></section>' +
-    '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section></div>' +
-    planPanel(d) + peoplePanel(d) +
-    (studio.role !== 'owner' ? '' : '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
-    '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>'),
+    '<div class="grid" style="margin-top:0"><section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section>' +
+    '<section class="panel"><h2>Settings</h2><p class="muted">The currency you pay in, the people who can log in, ' + (studio.demo_until ? 'and the studio\'s plan.' : 'your plan, and deleting the studio.') + '</p><a class="btn btn-sm" href="/studio/settings">Open settings</a></section></div>',
   { studio, csrf, games, home: true });
+}
+
+/** /studio/settings: the currency, the plan (see it, change it, manage billing), the people, and deleting the studio. */
+function settingsPage(d) {
+  const { studio, csrf, currency, games } = d;
+  return layout('Settings', '<h1 class="h1">Settings</h1><p class="muted">' + esc(studio.name) + '</p>' + notice(d.notice) +
+    '<section class="panel edit-only"><h2>Currency</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
+    '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form>' +
+    '<p class="muted" style="margin-top:var(--s-3)">Shown on every amount and statement, for example € or USD.</p></section>' +
+    planPanel(d) + peoplePanel(d) +
+    (studio.role !== 'owner' ? '' : '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.' +
+      (d.billing && d.billing.live ? ' Cancel your plan under Manage billing first, or Paddle keeps charging it.' : '') + '</p>' +
+      '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>'),
+  { studio, csrf, games, settings: true });
+}
+
+/** /studio/plans?choice=plan:period, where the website's plan buttons lead: confirm the plan, then Paddle's checkout. */
+function planChoicePage({ studio, csrf, choice, plans, message, links }) {
+  const [plan, period] = String(choice || '').split(':');
+  const p = plans[plan];
+  const body = message
+    ? '<p class="lead">' + message + '</p>' + (links || []).map((l) => '<a class="btn' + (l[2] ? ' btn-primary' : '') + '" href="' + esc(l[1]) + '" style="margin:0 var(--s-2) var(--s-2) 0">' + esc(l[0]) + '</a>').join('')
+    : '<p class="lead">You\'re choosing the <b>' + esc(p.name) + ' plan</b> for ' + esc(studio.name) + ': ' + esc(p.prices[period]) + '.</p><p class="muted">' + esc(p.note) +
+      '. Paddle, our payment provider, handles the payment, the VAT and your invoice. You can change or cancel the plan in Settings.</p>' +
+      '<form method="post" action="/studio/billing/checkout" class="keep" style="margin-top:var(--s-5)">' + hidden(csrf) + '<input type="hidden" name="choice" value="' + esc(choice) + '">' +
+      '<button class="btn btn-primary" type="submit">Continue to payment</button> <a class="text-link" href="/#pricing" style="margin-left:var(--s-3)">Compare plans</a></form>';
+  return layout(p ? p.name + ' plan' : 'Plans', '<div style="max-width:36rem"><h1 class="h1">' + (p ? esc(p.name) + ' plan' : 'Plans') + '</h1>' + body + '</div>',
+    studio ? { studio, csrf } : {});
 }
 
 /** The studio's plan (only when Paddle is set up). The owner chooses or changes one, or opens Paddle's billing portal. */
@@ -263,9 +288,10 @@ function planPanel(d) {
       (owner ? '<form method="post" action="/studio/billing/portal" class="keep">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Manage billing</button></form><p class="muted" style="margin-top:var(--s-2)">Invoices, payment method and cancelling, on Paddle.</p>' : '') +
       (cards ? '<h3 style="margin-top:var(--s-5)">Change plan</h3><p class="muted">Paddle charges or credits the difference straight away. A smaller plan never removes anything; it only stops you adding more.</p><div class="plans">' + cards + '</div>' : '');
   } else {
-    const intro = b.free ? '<p class="muted">' + esc(studio.name) + ' is in the free beta and doesn\'t need a plan. When you\'re ready to support Dioba, the founding plan locks in its price for life.</p>'
-      : '<p class="muted">Choose a plan to keep using Dioba Sync. Paying yearly gets you two months free. Payments, VAT and invoices are handled by Paddle.</p>';
-    body = intro + uses + (cards ? '<div class="plans">' + cards + '</div>' : '') + (owner ? '' : '<p class="muted" style="margin-top:var(--s-3)">Only the studio\'s owner can choose a plan.</p>');
+    const intro = b.free ? '<p><b>Free beta</b> · ' + esc(studio.name) + ' doesn\'t need a plan. When you\'re ready to support Dioba, the founding plan locks in its price for life.</p>'
+      : '<p><b>No plan</b> · Choose one to keep using Dioba Sync. Paying yearly gets you two months free.</p>';
+    body = intro + uses + '<p style="margin-top:var(--s-3)"><a class="btn btn-sm" href="/#pricing">See the plans</a></p>' +
+      (owner ? '' : '<p class="muted" style="margin-top:var(--s-3)">Only the studio\'s owner can choose a plan.</p>');
   }
   return '<section class="panel" id="plan" style="margin-top:var(--s-6)"><h2>Plan</h2>' + body + '</section>';
 }
@@ -438,4 +464,4 @@ function historyPage(d) {
   { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, settingsPage, planChoicePage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };

@@ -139,9 +139,10 @@ another's games, revenue, imports, team, payouts or statements by changing numbe
 ## Paid plans (Paddle)
 
 Paddle is the merchant of record: it takes the payment, charges and pays the VAT, and sends the invoice. Two plans:
-**Founding** (€99 a year, locked for life, for the first 10 studios: everything in Studio), **Indie** (€19 a month or €190 a year: 1 game, 2 logins), **Studio** (€39 / €390: up to 5 games, 10 logins) and **Publisher** (€99 / €990: unlimited games and logins, with a safety ceiling of 100 and 50; priority support). A plan's limits only stop a studio adding games or people; nothing is removed. Owners change plan in the panel (prorated at once by Paddle). The studio's owner
-chooses one in the *Plan* panel on the Studio page and manages it (invoices, card, cancelling) in Paddle's portal
-through *Manage billing*. Editors and viewers see the plan but can't change it.
+**Founding** (€99 a year, locked for life, for the first 10 studios: everything in Studio), **Indie** (€19 a month or €190 a year: 1 game, 2 logins), **Studio** (€39 / €390: up to 5 games, 10 logins) and **Publisher** (€99 / €990: unlimited games and logins, with a safety ceiling of 100 and 50; priority support). A plan's limits only stop a studio adding games or people; nothing is removed. Owners change plan in the panel (prorated at once by Paddle). The plans are on the website's pricing section; each button opens /studio/plans?choice=plan:period, which asks the
+owner to log in if needed (and comes back), confirms the plan and starts Paddle's checkout. In the app, **Settings**
+(/studio/settings: currency, plan, people, deleting the studio) shows the plan; a paying owner changes it there and
+manages it (invoices, card, cancelling) in Paddle's portal through *Manage billing*. Editors and viewers see the plan but can't change it.
 
 - Nothing is charged, offered or blocked until the Paddle settings are in `/etc/dioba-app/app.env`.
 - Every studio that exists before plans are required is **free** (the beta studios) and never needs a plan.

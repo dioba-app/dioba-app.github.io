@@ -55,8 +55,9 @@ let owner, editor, viewer;
 
 test('every studio has its owner: the email it was made for', async () => {
   owner = await loginWith(auth.linkFor(db, A));
-  const home = await req('GET', '/studio/', { cookie: owner.cookie });
+  const home = await req('GET', '/studio/settings', { cookie: owner.cookie });
   assert.match(home.body, /<h2>People<\/h2>/);
+  assert.match((await req('GET', '/studio/', { cookie: owner.cookie })).body, /href="\/studio\/settings"/);
   assert.match(home.body, /lead@moth\.games <span class="muted">\(you\)<\/span><\/td><td class="l">Owner/);
   assert.match(home.body, /action="\/studio\/people\/invite"/);
 });
@@ -87,8 +88,8 @@ test('an editor changes things, and History shows who did it; but can\'t manage 
   assert.doesNotMatch(msg(r), /err=/);
   assert.ok(db.prepare("SELECT 1 FROM revenue_months WHERE game_id = ? AND month = '2026-09'").get(gA.id));
   assert.strictEqual(db.prepare('SELECT who FROM history WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(A).who, 'sam@moth.games');
-  const home = await req('GET', '/studio/', { cookie: editor.cookie });
-  assert.match(home.body, /Logged in as sam@moth\.games \(editor\)/);
+  assert.match((await req('GET', '/studio/', { cookie: editor.cookie })).body, /Logged in as sam@moth\.games \(editor\)/);
+  const home = await req('GET', '/studio/settings', { cookie: editor.cookie });
   assert.doesNotMatch(home.body, /action="\/studio\/people\/invite"/);
   assert.doesNotMatch(home.body, /Delete everything/);
   r = await req('POST', '/studio/people/invite', { cookie: editor.cookie, form: { csrf: editor.csrf, email: 'friend@x.games', role: 'editor' } });

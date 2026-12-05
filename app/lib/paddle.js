@@ -197,4 +197,6 @@ async function portalUrl(db, cfg, fetchImpl, studio) {
   return url;
 }
 
-module.exports = { PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, changePlan, verify, handle, portalUrl, choiceOfPrice };
+const isChoice = (c) => CHOICE.test(String(c || ''));
+
+module.exports = { isChoice, PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, changePlan, verify, handle, portalUrl, choiceOfPrice };
