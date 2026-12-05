@@ -35,6 +35,7 @@ const emails = require('./lib/emails');
 const admin = require('./lib/admin');
 const demo = require('./lib/demo');
 const people = require('./lib/people');
+const paddle = require('./lib/paddle');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -53,7 +54,9 @@ function rateLimiter(limit, windowMs) {
 }
 
 /** Builds the request handler. Tests pass fakes for fetchJson (Steam) and mail. */
-function createApp({ db, secret, config, fetchJson, mail, log = console }) {
+function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = console }) {
+  const pay = config.paddle || paddle.config({});          // Paddle settings; plans stay off until they're filled in
+  const payFetch = paddleFetch || ((u, o) => globalThis.fetch(u, o));
   const steamFetch = fetchJson || ((u) => steam.fetchJson(u));
   const send = mail || ((msg) => sendMail(config, msg));
   const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3), demoByIp = rateLimiter(5, 3600e3);
@@ -102,10 +105,12 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
   /** The logged-in studio, with who is logged in: personId, personEmail and role (owner, editor or viewer). */
   const studioOf = (sess) => {
-    const st = db.prepare('SELECT id, name, email, is_test, demo_until FROM studios WHERE id = ?').get(sess.studioId);
+    const st = db.prepare('SELECT id, name, email, is_test, demo_until, free FROM studios WHERE id = ?').get(sess.studioId);
     if (!st) return st;
     const me = db.prepare('SELECT id, email, role FROM studio_people WHERE id = ? AND studio_id = ?').get(sess.personId, st.id) || { id: null, email: st.email, role: 'viewer' };
-    return Object.assign({}, st, { personId: me.id, personEmail: me.email, role: me.role });
+    // Without a plan, once plans are required, a studio is read-only for everyone (its owner can still choose a plan)
+    const locked = paddle.status(db, pay, st).locked;
+    return Object.assign({}, st, { personId: me.id, personEmail: me.email, realRole: me.role, role: locked ? 'viewer' : me.role, locked });
   };
   const notFound = (res, sess) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
 
@@ -130,6 +135,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       lastRun: db.prepare('SELECT * FROM sync_runs WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(studio.id),
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
       games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id),
+      billing: paddle.status(db, pay, studio), plans: paddle.PLANS,
       people: people.list(db, studio.id), roles: people.ROLES
     }));
   }
@@ -242,6 +248,17 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (req.method === 'GET' || req.method === 'HEAD') {
         if (p === '/studio') return sess ? home(res, sess, url) : redirect(res, '/studio/login');
         if (p === '/studio/login') return sess ? redirect(res, '/studio/') : html(res, 200, pages.loginPage());
+        // The pay page: Paddle sends the owner here with ?_ptxn=<transaction>, and Paddle.js opens the checkout. Only this
+        // page may load Paddle's scripts and frames.
+        if (p === '/studio/billing/pay') {
+          if (!paddle.ready(pay)) return notFound(res, sess);
+          return html(res, 200, pages.payPage({ sandbox: pay.sandbox, token: pay.clientToken, success: config.baseUrl + '/studio/billing/done' }), { 'Content-Security-Policy':
+            "default-src 'self'; script-src 'self' https://cdn.paddle.com https://*.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; " +
+            "img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; font-src 'self' https://*.paddle.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" });
+        }
+        if (p === '/studio/billing/done') {
+          return html(res, 200, pages.messagePage('Thank you', 'Your payment went through. Paddle emails you the receipt, and your plan shows on the Studio page within a minute.', ['Back to your studio', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
+        }
         if (p === '/studio/demo') {
           const current = sess && studioOf(sess);
           if (current && current.demo_until) return redirect(res, '/studio/');
@@ -302,6 +319,23 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         return notFound(res, sess);
       }
 
+      // Paddle's webhook: no session or form token; the signature proves it's Paddle. Read before the 32 KB form limit.
+      if (req.method === 'POST' && p === '/studio/paddle/webhook') {
+        let rawBody;
+        try { rawBody = await raw(req, 1024 * 1024); } catch (e) { res.writeHead(413); return res.end(); }
+        if (!paddle.verify(pay.webhookSecret, req.headers['paddle-signature'], rawBody)) { res.writeHead(401); return res.end('bad signature'); }
+        let evt;
+        try { evt = JSON.parse(rawBody.toString('utf8')); } catch (e) { res.writeHead(400); return res.end(); }
+        try {
+          const r = await paddle.handle(db, pay, payFetch, evt);
+          log.info ? log.info('Paddle ' + evt.event_type + ': ' + r) : null;
+        } catch (e) {
+          log.error('Paddle webhook failed: ' + e.message);
+          db.prepare('DELETE FROM billing_events WHERE event_id = ?').run(String(evt.event_id || ''));   // Paddle retries; handle it then
+          res.writeHead(500); return res.end();
+        }
+        res.writeHead(200); return res.end('ok');
+      }
       if (req.method !== 'POST') return html(res, 405, pages.messagePage('Not allowed', 'That page can\'t be opened this way.', ['Go to Dioba Sync', '/studio/']), { Allow: 'GET, HEAD, POST' });
       if (!sameOrigin(req)) return html(res, 403, pages.messagePage('Not allowed', 'That form came from another site.'));
       const isUpload = !!gm && gm[2] === '/import';
@@ -352,6 +386,18 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         auth.logout(db, cookies(req)[COOKIE]);
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
       }
+      // Plans: only the owner buys or manages one, and can, even while the studio is read-only without a plan
+      if (p === '/studio/billing/checkout' || p === '/studio/billing/portal') {
+        if (studio.realRole !== 'owner') return flash(res, 'Only the owner of ' + studio.name + ' can choose or change its plan.', true);
+        if (studio.demo_until) return flash(res, 'The demo can\'t buy a plan.', true);
+        try {
+          if (p === '/studio/billing/portal') return redirect(res, await paddle.portalUrl(db, pay, payFetch, studio));
+          const url = await paddle.startCheckout(db, pay, payFetch, studio, String(f.plan || ''), config.baseUrl);
+          log_(null, 'Checkout started', paddle.PLANS[f.plan].name + ' plan');
+          return redirect(res, url);
+        } catch (e) { log.error('Paddle: ' + e.message); return flash(res, e.message, true); }
+      }
+      if (studio.locked) return flash(res, studio.name + ' is read-only until it has a plan. ' + (studio.realRole === 'owner' ? 'Choose one under Plan below.' : 'Ask its owner to choose one.'), true);
       // Roles: viewers change nothing; only the owner manages people and deletes the studio
       if (!people.can(studio.role, 'change')) return flash(res, 'You can see everything in ' + studio.name + ', but only its editors and owner can change things.', true);
       if ((p === '/studio/delete' || p.startsWith('/studio/people/')) && !people.can(studio.role, 'manage')) {
@@ -578,7 +624,7 @@ function configFromEnv(env = process.env) {
   return {
     port: Number(env.PORT || 8790), baseUrl: (env.BASE_URL || 'http://localhost:8790').replace(/\/+$/, ''),
     serverIp: env.SERVER_IP || '', resendKey: env.RESEND_API_KEY || '', mailFrom: env.MAIL_FROM || 'Dioba <login@dioba.app>',
-    replyTo: env.MAIL_REPLY_TO || 'hello@dioba.app', devMail: env.DIOBA_DEV_MAIL === '1',
+    replyTo: env.MAIL_REPLY_TO || 'hello@dioba.app', devMail: env.DIOBA_DEV_MAIL === '1', paddle: paddle.config(env),
     db: env.DIOBA_APP_DB || '/var/lib/dioba-app/dioba-app.db', secretFile: env.DIOBA_APP_SECRET_FILE || '/etc/dioba-app/secret.key',
     bridgeTokenFile: env.DIOBA_BRIDGE_TOKEN_FILE || '/etc/dioba-app/bridge.token', bridgeToken: env.DIOBA_BRIDGE_TOKEN || ''
   };

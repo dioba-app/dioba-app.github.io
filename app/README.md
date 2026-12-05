@@ -136,6 +136,40 @@ needs a CSRF token and must come from dioba.app; login requests are rate limited
 emails get the same answer as known ones. `tests/app_isolation.test.js` checks that one studio can't open or change
 another's games, revenue, imports, team, payouts or statements by changing numbers in an address.
 
+## Paid plans (Paddle)
+
+Paddle is the merchant of record: it takes the payment, charges and pays the VAT, and sends the invoice. Two plans:
+**Founding** (€99 a year, locked for life, for the first 10 studios) and **Monthly** (€19 a month). The studio's owner
+chooses one in the *Plan* panel on the Studio page and manages it (invoices, card, cancelling) in Paddle's portal
+through *Manage billing*. Editors and viewers see the plan but can't change it.
+
+- Nothing is charged, offered or blocked until the Paddle settings are in `/etc/dioba-app/app.env`.
+- Every studio that exists before plans are required is **free** (the beta studios) and never needs a plan.
+  `dioba-app set-free you@example.com off` takes that away from one studio; `... on` gives it back.
+- `BILLING_REQUIRED=1` turns plans on for everyone else: new studios are made without the free mark, and a studio with
+  neither a plan nor the free mark becomes read-only (nothing is deleted) until its owner chooses a plan.
+- How it works: the owner's choice creates a Paddle transaction (the app remembers which studio it's for) and sends them
+  to `/studio/billing/pay`, the only page allowed to load Paddle's script and checkout. After the payment Paddle calls
+  `/studio/paddle/webhook`; the app checks the `Paddle-Signature` (HMAC-SHA256, at most 5 seconds old), then reads the
+  subscription's current state from Paddle's API, so events arriving out of order can't confuse it. Each event is
+  handled once; if handling fails the app answers 500 and Paddle tries again later.
+
+Setup (start in Paddle's **sandbox**, where test cards work, then repeat in the live account):
+
+1. In Paddle: *Catalog > Products*: a product "Dioba Sync" with two prices: €99 every year (founding) and €19 every
+   month. Copy each price's ID (`pri_...`).
+2. *Checkout > Checkout settings*: set the default payment link to `https://dioba.app/studio/billing/pay`, and add
+   dioba.app as an approved domain if Paddle asks.
+3. *Developer tools > Authentication*: an **API key** (`pdl_sdbx_apikey_...`) with permissions to write transactions, read
+   subscriptions and write customer portal sessions, and a **client-side token** (`test_...`).
+4. *Developer tools > Notifications*: a destination `https://dioba.app/studio/paddle/webhook` for the events
+   `transaction.completed` and all `subscription.*` events. Copy its **secret key** (`pdl_ntfset_...`).
+5. On the server: `nano /etc/dioba-app/app.env`, fill in the `PADDLE_*` lines (`PADDLE_ENV=sandbox` for now), then
+   `systemctl restart dioba-studio`. The Plan panel appears. Buy the founding plan with Paddle's test card and check
+   the panel turns *Active*. Then switch to the live account's keys, prices and secret, with `PADDLE_ENV=production`.
+
+Tests: `node tests/app_billing.test.js` (a fake Paddle API with real signatures).
+
 ## Alerts and sandboxing
 
 - If a Dioba service fails (`dioba-studio`, `dioba-sync`, `dioba-backup`, `dioba-api`), `dioba-alert@.service`

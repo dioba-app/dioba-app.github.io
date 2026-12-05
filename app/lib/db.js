@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS studios (
   email TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   is_test INTEGER NOT NULL DEFAULT 0,        -- 1 = a test account made on dioba.app/admin (demos too)
-  demo_until TEXT                            -- a public demo studio (lib/demo.js): deleted after this time
+  demo_until TEXT,                           -- a public demo studio (lib/demo.js): deleted after this time
+  free INTEGER NOT NULL DEFAULT 1            -- 1 = needs no paid plan (every beta studio); see lib/paddle.js
 );
 CREATE TABLE IF NOT EXISTS steam_keys (
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
@@ -64,6 +65,27 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   rows INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'running',    -- running, ok, partial, failed
   error TEXT
+);
+CREATE TABLE IF NOT EXISTS subscriptions (     -- a studio's paid plan, as Paddle last reported it (lib/paddle.js)
+  studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
+  paddle_subscription_id TEXT NOT NULL UNIQUE,
+  paddle_customer_id TEXT,
+  plan TEXT,                                 -- founding or monthly
+  status TEXT NOT NULL,                      -- active, trialing, past_due, paused, canceled
+  period_ends_at TEXT,
+  scheduled_change TEXT,                     -- e.g. "cancel 2027-12-01T00:00:00Z"
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS checkouts (         -- which studio started which Paddle transaction
+  transaction_id TEXT PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS billing_events (    -- Paddle webhook events already handled (each once)
+  event_id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  received_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS studio_people (    -- who can log in to a studio, and their role (lib/people.js)
   id INTEGER PRIMARY KEY,
@@ -206,6 +228,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 8: paid plans. Every studio that exists now is a beta studio, free for good unless changed.
+  if (!columns(db, 'studios').includes('free')) db.exec('ALTER TABLE studios ADD COLUMN free INTEGER NOT NULL DEFAULT 1');
   // Release 7: several people per studio, each with their own login and role. Every studio's own email is its owner.
   for (const t of ['login_tokens', 'sessions']) {
     if (!columns(db, t).includes('person_id')) db.exec('ALTER TABLE ' + t + ' ADD COLUMN person_id INTEGER REFERENCES studio_people(id) ON DELETE CASCADE');

@@ -10,6 +10,7 @@
  *   node cli.js sync [<studio>|--all]        download new and changed Steam sales
  *   node cli.js report <studio>              net Steam sales per month and game
  *   node cli.js delete-studio <studio>       delete a studio and all its data
+ *   node cli.js set-free email on|off        whether a studio needs a paid plan (beta studios: on = free)
  *
  * Environment: DIOBA_APP_DB (default /var/lib/dioba-app/dioba-app.db),
  *              DIOBA_APP_SECRET_FILE (default /etc/dioba-app/secret.key)
@@ -93,8 +94,13 @@ async function main(argv) {
     } else if (cmd === 'delete-studio') {
       const n = studios.deleteStudio(db, Number(args[0]));
       console.log(n ? 'Studio ' + args[0] + ' and all its data are deleted.' : 'No studio ' + args[0] + '.');
+    } else if (cmd === 'set-free') {
+      const on = args[1] !== 'off';
+      const n = db.prepare('UPDATE studios SET free = ? WHERE email = ?').run(on ? 1 : 0, String(args[0] || '').trim().toLowerCase()).changes;
+      if (!n) { console.error('No studio has the email ' + (args[0] || '(none given)') + '.'); process.exitCode = 1; }
+      else console.log(args[0] + (on ? ' is free: it never needs a plan.' : ' needs a plan once BILLING_REQUIRED=1.'));
     } else {
-      console.log('Commands: init, add-studio, set-key, studios, sync, report, delete-studio. See the top of cli.js.');
+      console.log('Commands: init, add-studio, set-key, studios, sync, report, delete-studio, set-free. See the top of cli.js.');
       process.exitCode = cmd ? 1 : 0;
     }
   } finally {

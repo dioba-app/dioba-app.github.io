@@ -64,6 +64,14 @@ if [ ! -f /etc/dioba-app/app.env ]; then
 RESEND_API_KEY=
 MAIL_FROM=Dioba <login@dioba.app>
 SERVER_IP=38.242.241.27
+# Paid plans with Paddle (see app/README.md, "Paid plans"). Empty = plans are off.
+PADDLE_ENV=sandbox
+PADDLE_API_KEY=
+PADDLE_CLIENT_TOKEN=
+PADDLE_WEBHOOK_SECRET=
+PADDLE_PRICE_FOUNDING=
+PADDLE_PRICE_MONTHLY=
+BILLING_REQUIRED=0
 ENV
   echo "Created /etc/dioba-app/app.env: add your Resend API key there."
 fi

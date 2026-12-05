@@ -59,7 +59,12 @@ const STYLE = `
   details.danger > summary { cursor: pointer; font-weight: 600; }
   /* Viewers: every form that changes something is hidden (the server refuses them too) */
   fieldset.viewonly { border: 0; padding: 0; margin: 0; min-width: 0; }
-  main.viewonly button[type="submit"], main.viewonly .edit-only, main.viewonly details.danger, main.viewonly details:has(form),
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--s-3); margin-top: var(--s-3); }
+  .plan { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-4); background: var(--surface); }
+  .plan .price { font-size: 1.3rem; font-weight: 700; margin: var(--s-1) 0; }
+  .plan form { margin-top: var(--s-3); }
+  .locked-bar { background: #FBEFE7; border: 1px solid #EFC9AF; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); font-size: var(--t-small); }
+  main.viewonly button[type="submit"]:not(form.keep button), main.viewonly .edit-only, main.viewonly details.danger, main.viewonly details:has(form),
   main.viewonly form:has(input:not([type="hidden"]), select, textarea) { display: none !important; }
   .people td form { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
   .people select { padding: 4px 6px; }
@@ -103,8 +108,10 @@ function layout(title, body, opts = {}) {
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') + top +
-    (opts.studio && opts.studio.role === 'viewer' ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
+    '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
+    (opts.studio && opts.studio.locked ? '<div class="locked-bar" role="note"><b>' + esc(opts.studio.name) + ' is read-only</b> until it has a plan. Everything is still here. ' +
+      (opts.studio.realRole === 'owner' ? '<a href="/studio/#plan">Choose a plan</a>' : 'Ask the studio\'s owner to choose one.') + '</div>' : '') + top +
+    (opts.studio && opts.studio.role === 'viewer' && !(opts.studio.locked && opts.studio.realRole === 'owner') ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
 }
 
 /** The bar on every page of a demo studio. */
@@ -214,10 +221,45 @@ function homePage(d) {
     '<div class="grid" style="margin-top:0"><section class="panel edit-only"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
     '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form></section>' +
     '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section></div>' +
-    peoplePanel(d) +
+    planPanel(d) + peoplePanel(d) +
     (studio.role !== 'owner' ? '' : '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
     '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>'),
   { studio, csrf, games, home: true });
+}
+
+/** The studio's plan (only when Paddle is set up). The owner chooses one or opens Paddle's billing portal. */
+function planPanel(d) {
+  const { studio, csrf, billing: b, plans } = d;
+  if (!b || !b.configured || studio.demo_until) return '';
+  const owner = studio.realRole === 'owner';
+  const day = (iso) => esc(String(iso || '').slice(0, 10));
+  let body;
+  if (b.sub && b.sub.status !== 'canceled') {
+    const p = plans[b.sub.plan] || { name: 'Paid', price: '' };
+    body = '<p><b>' + esc(p.name) + ' plan</b> · ' + esc(p.price) + ' · ' + (b.sub.status === 'past_due' ? '<span class="pill warn">Payment failed: Paddle is retrying</span>'
+      : b.sub.status === 'paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill ok">Active</span>') + '</p>' +
+      (b.sub.scheduled_change && /^cancel/.test(b.sub.scheduled_change) ? '<p class="muted">Cancelled: it ends on ' + day(b.sub.scheduled_change.split(' ')[1]) + '.</p>'
+        : b.sub.period_ends_at ? '<p class="muted">Renews on ' + day(b.sub.period_ends_at) + '.</p>' : '') +
+      (owner ? '<form method="post" action="/studio/billing/portal" class="keep">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Manage billing</button></form><p class="muted" style="margin-top:var(--s-2)">Invoices, payment method and cancelling, on Paddle.</p>' : '');
+  } else {
+    const intro = b.free ? '<p class="muted">' + esc(studio.name) + ' is in the free beta and doesn\'t need a plan. When you\'re ready to support Dioba, the founding plan locks in its price for life.</p>'
+      : '<p class="muted">Choose a plan to keep using Dioba Sync. Payments, VAT and invoices are handled by Paddle.</p>';
+    const cards = b.offers.map((k) => '<div class="plan"><b>' + esc(plans[k].name) + '</b><div class="price">' + esc(plans[k].price) + '</div><div class="muted">' + esc(plans[k].note) +
+      (k === 'founding' ? ' · ' + b.foundingLeft + ' of 10 spots left' : '') + '</div>' +
+      (owner ? '<form method="post" action="/studio/billing/checkout" class="keep">' + hidden(csrf) + '<input type="hidden" name="plan" value="' + k + '"><button class="btn btn-primary btn-sm" type="submit">Choose ' + esc(plans[k].name) + '</button></form>' : '') + '</div>').join('');
+    body = intro + (cards ? '<div class="plans">' + cards + '</div>' : '') + (owner ? '' : '<p class="muted" style="margin-top:var(--s-3)">Only the studio\'s owner can choose a plan.</p>');
+  }
+  return '<section class="panel" id="plan" style="margin-top:var(--s-6)"><h2>Plan</h2>' + body + '</section>';
+}
+
+/** The pay page: Paddle.js opens the checkout for ?_ptxn=. All code is in /assets/paddle-pay.js (the CSP allows no inline code). */
+function payPage({ sandbox, token, success }) {
+  return layout('Checkout', '<div style="max-width:34rem"><h1 class="h1">Checkout</h1>' +
+    '<p class="lead">Paddle\'s secure checkout opens on this page. Paddle handles the payment, VAT and your invoice.</p>' +
+    '<p class="muted">Nothing opened? <button class="btn btn-sm" type="button" id="paddleOpen">Open the checkout</button></p>' +
+    '<p class="muted"><a href="/studio/">Back to your studio</a></p></div>' +
+    '<div id="paddle" hidden data-env="' + (sandbox ? 'sandbox' : 'production') + '" data-token="' + esc(token) + '" data-success="' + esc(success) + '"></div>' +
+    '<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script><script src="/assets/paddle-pay.js"></script>');
 }
 
 /** Who can log in to the studio. The owner invites editors and viewers, changes their role and removes them. */
@@ -378,4 +420,4 @@ function historyPage(d) {
   { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
