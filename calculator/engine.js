@@ -10,6 +10,8 @@
  *      flatWhen 'once'    = a one-time fee paid upfront, before the months shown. With recoupFlat, these fees
  *                           are added to the amount to recoup, so the studio gets them back from revenue first.
  *      flatWhen 'monthly' = the same amount every month, paid by the studio.
+ *  - A person who joins later (from = the month index they join) gets nothing for the months before:
+ *    no share and no monthly flat pay. Those months still pay back the amount to recoup as usual.
  *  - Payouts are rounded to cents each month.
  */
 (function (root, factory) {
@@ -30,7 +32,7 @@
    * @param {object} input
    *   advance: number (amount to recoup first)
    *   team: [{name, role, share (0.10 = 10%), starts: 'first'|'after', cap: number|null,
-   *           flat: number|null, flatWhen: 'once'|'monthly'}]
+   *           flat: number|null, flatWhen: 'once'|'monthly', from: month index they join (optional, 0 = from the start)}]
    *   recoupFlat: boolean (add one-time flat fees to the amount to recoup)
    *   revenue: [number, ...] one value per month
    * @returns {object} { months: [...], totals: {...} }
@@ -43,6 +45,7 @@
     var upfrontTotal = round2(flatOnce.reduce(function (s, x) { return s + x; }, 0));
     var advanceOnly = Math.max(0, num(input.advance));
     var advance = round2(advanceOnly + (input.recoupFlat ? upfrontTotal : 0));
+    var from = team.map(function (p) { var f = Math.floor(num(p.from)); return f > 0 ? f : 0; });
     var sharePaid = team.map(function () { return 0; });
     var flatPaid = flatOnce.slice();
     var cumulative = 0;
@@ -58,15 +61,16 @@
       var payouts = [];
       for (var i = 0; i < team.length; i++) {
         var p = team[i];
-        var base = p.starts === 'after' ? available : rev;
+        var joined = m >= from[i];
+        var base = !joined ? 0 : p.starts === 'after' ? available : rev;
         var raw = round2(num(p.share) * base);
         var cap = p.cap === null || p.cap === undefined || p.cap === '' ? null : num(p.cap);
         var pay = cap === null ? raw : Math.max(0, Math.min(raw, round2(cap - sharePaid[i])));
         pay = round2(pay);
         sharePaid[i] = round2(sharePaid[i] + pay);
-        var flat = flatMonthly[i];
+        var flat = joined ? flatMonthly[i] : 0;
         flatPaid[i] = round2(flatPaid[i] + flat);
-        payouts.push({ amount: pay, flat: flat, total: round2(pay + flat), base: base,
+        payouts.push({ amount: pay, flat: flat, total: round2(pay + flat), base: base, joined: joined,
                        sharePaidSoFar: sharePaid[i], flatPaidSoFar: flatPaid[i],
                        paidSoFar: round2(sharePaid[i] + flatPaid[i]),
                        capLeft: cap === null ? null : Math.max(0, round2(cap - sharePaid[i])) });

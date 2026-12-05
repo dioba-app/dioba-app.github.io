@@ -8,11 +8,12 @@ const date = (iso) => esc(String(iso || '').slice(0, 10));
 
 function memberFields(m, cur, formId) {
   const f = formId ? ' form="' + formId + '"' : '';
-  const v = m || { name: '', role: '', email: '', share_pct: '', starts: 'first', cap_cents: null, flat_cents: null, flat_when: 'once' };
+  const v = m || { name: '', role: '', email: '', share_pct: '', starts: 'first', cap_cents: null, flat_cents: null, flat_when: 'once', joined: null };
   return '<div class="row">' +
     '<label class="f">Name<input' + f + ' class="input" name="name" value="' + esc(v.name) + '" required maxlength="80" style="width:11rem"></label>' +
     '<label class="f">Role<input' + f + ' class="input" name="role" value="' + esc(v.role) + '" maxlength="80" placeholder="e.g. Composer" style="width:11rem"></label>' +
-    '<label class="f">Email (for statements)<input' + f + ' class="input" type="email" name="email" value="' + esc(v.email) + '" maxlength="254" style="width:15rem"></label></div>' +
+    '<label class="f">Email (for statements)<input' + f + ' class="input" type="email" name="email" value="' + esc(v.email) + '" maxlength="254" style="width:15rem"></label>' +
+    '<label class="f">Joined (month, empty = from the start)<input' + f + ' class="input" type="month" name="joined" value="' + esc(v.joined || '') + '" placeholder="2026-03" pattern="\\d{4}-\\d{2}" style="width:12rem"></label></div>' +
     '<div class="row" style="margin-top:var(--s-3)">' +
     '<label class="f">Share %<input' + f + ' class="input" name="share_pct" inputmode="decimal" value="' + esc(v.share_pct === '' ? '' : v.share_pct) + '" placeholder="0" style="width:5.5rem"></label>' +
     '<label class="f">Share of<select' + f + ' class="input" name="starts"><option value="first"' + (v.starts === 'first' ? ' selected' : '') + '>All revenue received</option>' +
@@ -65,7 +66,8 @@ function teamPage(d) {
   { studio, csrf, games: d.games, game, tab: 'team' });
 }
 
-function statusPill(sent, changed) {
+function statusPill(sent, changed, joins) {
+  if (joins) return '<span class="pill">Joins ' + monthLabel(joins) + '</span>';
   if (!sent) return '<span class="pill">Draft</span>';
   if (changed) return '<span class="pill warn">Changed since sent</span>';
   return sent.paid_at ? '<span class="pill ok">Paid ' + date(sent.paid_at) + '</span>' : '<span class="pill ok">Sent ' + date(sent.sent_at) + '</span>';
@@ -90,7 +92,7 @@ function payoutsPage(d) {
     });
     const state = changedN ? '<span class="pill warn">' + changedN + ' changed</span>' : sentN ? '<span class="pill ok">' + sentN + ' sent' + (paidN ? ', ' + paidN + ' paid' : '') + '</span>' : '<span class="pill">Draft</span>';
     return '<tr><td class="b"><a href="' + G('/payouts/' + mr.month) + '">' + monthLabel(mr.month) + '</a></td><td>' + money(Math.round(m.revenue * 100), cur) + '</td><td>' + money(Math.round(m.recouped * 100), cur) + '</td><td>' + money(Math.round(m.leftToRecoup * 100), cur) + '</td>' +
-      m.payouts.map((p) => '<td>' + money(Math.round(p.total * 100), cur) + '</td>').join('') + '<td>' + money(Math.round(m.studio * 100), cur) + '</td>' +
+      m.payouts.map((p) => '<td>' + (p.joined === false ? '<span class="muted" title="Not on the team yet">—</span>' : money(Math.round(p.total * 100), cur)) + '</td>').join('') + '<td>' + money(Math.round(m.studio * 100), cur) + '</td>' +
       '<td>' + state + ' <a href="' + G('/payouts/' + mr.month) + '">' + (sentN && !changedN ? 'Open' : 'Review and send') + '</a></td></tr>';
   }).reverse().join('');
   const totals = '<tr class="total"><td>Total</td><td>' + money(Math.round(r.totals.revenue * 100), cur) + '</td><td></td><td></td>' +
@@ -106,23 +108,25 @@ function monthPage(d) {
   const game = v.calc.game, G = (r) => gameUrl(game, r);
   const cur = v.calc.settings.currency;
   const m = v.row;
-  const toSend = v.people.filter((p) => (!p.sent || p.changed) && p.member.email && !(!p.sent && p.statement.total === 0 && !p.member.share_pct));
-  const noEmail = v.people.filter((p) => (!p.sent || p.changed) && !p.member.email);
+  const toSend = v.people.filter((p) => !p.notYet && (!p.sent || p.changed) && p.member.email && !(!p.sent && p.statement.total === 0 && !p.member.share_pct));
+  const noEmail = v.people.filter((p) => !p.notYet && (!p.sent || p.changed) && !p.member.email);
   const rows = v.people.map((p) => {
     const st = p.statement, who = p.member;
-    const paidForm = p.sent && !p.changed
-      ? (p.sent.paid_at
-        ? '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="row" style="justify-content:flex-end">' + hidden(csrf) + '<input type="hidden" name="undo" value="1"><span class="muted">' + (p.sent.paid_method ? esc(p.sent.paid_method) : 'Paid') + '</span><button class="btn btn-sm" type="submit">Undo</button></form>'
-        : '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="row" style="justify-content:flex-end;flex-wrap:nowrap">' + hidden(csrf) +
-          '<input class="input n" name="method" placeholder="e.g. Bank transfer" maxlength="60" aria-label="How ' + esc(who.name) + ' was paid">' +
-          '<input class="input" type="date" name="paid_at" value="' + esc(today) + '" style="width:10rem" aria-label="Date paid">' +
-          (who.email ? '<label class="f" style="flex-direction:row;align-items:center;gap:6px;font-weight:400;white-space:nowrap" title="Email ' + esc(who.name) + ' that this statement is paid"><input type="checkbox" name="notify" value="1" checked> Tell them</label>' : '') +
-          '<button class="btn btn-sm" type="submit">Mark paid</button></form>')
-      : '<span class="muted">' + (p.changed ? 'Send again first' : 'Send first') + '</span>';
-    return '<tr><td class="b">' + esc(who.name) + '<div class="muted" style="font-weight:400">' + (who.email ? esc(who.email) : 'No email') + '</div></td>' +
-      '<td>' + pct(st.sharePct) + ' of ' + money(st.base, cur) + '</td><td>' + money(st.share, cur) + '</td><td>' + (st.flat ? money(st.flat, cur) : '—') + '</td>' +
+    // Marking paid sits on its own line under the person, so the table fits without scrolling
+    const paidForm = p.notYet || !p.sent || p.changed ? ''
+      : p.sent.paid_at
+        ? '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="paidform">' + hidden(csrf) + '<input type="hidden" name="undo" value="1">' +
+          '<span class="muted">' + (p.sent.paid_method ? 'Paid by ' + esc(p.sent.paid_method) : 'Marked paid') + '.</span><button class="btn btn-sm" type="submit">Undo</button></form>'
+        : '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="paidform">' + hidden(csrf) +
+          '<span class="lbl">Mark as paid</span>' +
+          '<input class="input n" name="method" placeholder="How, e.g. Bank transfer" maxlength="60" aria-label="How ' + esc(who.name) + ' was paid">' +
+          '<input class="input d" type="date" name="paid_at" value="' + esc(today) + '" aria-label="Date paid">' +
+          (who.email ? '<label class="check" title="Email ' + esc(who.name) + ' that this statement is paid"><input type="checkbox" name="notify" value="1" checked> Email ' + esc(who.name) + '</label>' : '') +
+          '<button class="btn btn-sm" type="submit">Mark paid</button></form>';
+    return '<tr' + (paidForm ? ' class="has-sub"' : '') + '><td class="b">' + esc(who.name) + '<div class="muted" style="font-weight:400">' + (who.email ? esc(who.email) : 'No email') + '</div></td>' +
+      '<td>' + (p.notYet ? '<span class="muted">Not on the team yet</span>' : pct(st.sharePct) + ' of ' + money(st.base, cur)) + '</td><td>' + money(st.share, cur) + '</td><td>' + (st.flat ? money(st.flat, cur) : '—') + '</td>' +
       '<td class="b">' + money(st.total, cur) + (p.changed ? '<div class="muted" style="font-weight:400">Sent: ' + money(p.sent.total_cents, cur) + '</div>' : '') + '</td>' +
-      '<td>' + statusPill(p.sent, p.changed) + '</td><td>' + paidForm + '</td></tr>';
+      '<td>' + statusPill(p.sent, p.changed, p.notYet && who.joined) + '</td></tr>' + (paidForm ? '<tr class="sub"><td colspan="6">' + paidForm + '</td></tr>' : '');
   }).join('');
 
   const sendBox = toSend.length
@@ -139,7 +143,7 @@ function monthPage(d) {
     '<h1 class="h1">' + monthLabel(v.month) + '</h1>' + notice(d.notice) +
     '<p class="muted">Revenue ' + money(Math.round(m.revenue * 100), cur) + ' · recouped ' + money(Math.round(m.recouped * 100), cur) +
     ' · left to recoup ' + money(Math.round(m.leftToRecoup * 100), cur) + ' · after recoupment ' + money(Math.round(m.available * 100), cur) + '</p>' +
-    '<div class="wrap" style="margin-top:var(--s-4)"><table><tr><th>Person</th><th>Share</th><th>Rev share</th><th>Flat pay</th><th>Total</th><th>Statement</th><th>Paid</th></tr>' + rows + '</table></div>' +
+    '<div class="wrap" style="margin-top:var(--s-4)"><table><tr><th>Person</th><th>Share</th><th>Rev share</th><th>Flat pay</th><th>Total</th><th>Statement</th></tr>' + rows + '</table></div>' +
     (noEmail.length && toSend.length ? '<p class="muted" style="margin-top:var(--s-3)">No email for ' + noEmail.map((p) => esc(p.member.name)).join(', ') + ', so no statement can be sent to them. Add it on the <a href="' + G('/team') + '">Team</a> page.</p>' : '') +
     sendBox, { studio, csrf, games: d.games, game, tab: 'payouts' });
 }

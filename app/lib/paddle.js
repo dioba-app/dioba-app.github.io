@@ -136,14 +136,38 @@ function save(db, cfg, studioId, sub) {
  * Switches a paying studio to another plan or billing period, prorated at once (Paddle charges or credits the difference).
  * Founding can only be bought new, while spots are left.
  */
-async function changePlan(db, cfg, fetchImpl, studio, choice) {
+function checkChange(db, cfg, studio, choice) {
   const st = status(db, cfg, studio);
   if (!st.live) throw new Error('This studio has no plan to change yet.');
   if (!CHOICE.test(choice || '') || !cfg.prices[choice] || choice.startsWith('founding')) throw new Error('That plan isn\'t available.');
   if (st.sub.plan + ':' + st.sub.billing_period === choice) throw new Error('That\'s already this studio\'s plan.');
-  await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id, {
-    items: [{ price_id: cfg.prices[choice], quantity: 1 }], proration_billing_mode: 'prorated_immediately'
-  });
+  return st;
+}
+const changeBody = (cfg, choice) => ({ items: [{ price_id: cfg.prices[choice], quantity: 1 }], proration_billing_mode: 'prorated_immediately' });
+
+/**
+ * What a plan change would cost, from Paddle's preview. Changes nothing. Returns the plan's name, what is charged or credited
+ * now (amounts in cents, as Paddle gives them), the next regular payment and its date, and the current "plan:period".
+ */
+async function previewChange(db, cfg, fetchImpl, studio, choice) {
+  const st = checkChange(db, cfg, studio, choice);
+  const p = await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id + '/preview', changeBody(cfg, choice)) || {};
+  const r = (p.update_summary && p.update_summary.result) || {};
+  const next = p.next_transaction || {};
+  const totals = (next.details && next.details.totals) || {};
+  const cur = (c) => (/^[A-Z]{3}$/.test(c || '') ? c : (/^[A-Z]{3}$/.test(p.currency_code || '') ? p.currency_code : 'EUR'));
+  return {
+    name: PLANS[choice.split(':')[0]].name, current: st.sub.plan + ':' + st.sub.billing_period,
+    now: { action: r.action === 'credit' ? 'credit' : 'charge', amount: Math.max(0, Number(r.amount) || 0), currency: cur(r.currency_code) },
+    next: next.billing_period && next.billing_period.starts_at
+      ? { amount: Math.max(0, Number(totals.grand_total || totals.total) || 0), currency: cur(totals.currency_code), date: String(next.billing_period.starts_at) } : null
+  };
+}
+
+/** Changes plan, after the owner has seen the preview and confirmed: prorated at once (Paddle charges or credits the difference). */
+async function changePlan(db, cfg, fetchImpl, studio, choice) {
+  const st = checkChange(db, cfg, studio, choice);
+  await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id, changeBody(cfg, choice));
   save(db, cfg, studio.id, await api(cfg, fetchImpl, 'GET', '/subscriptions/' + st.sub.paddle_subscription_id));
   return PLANS[choice.split(':')[0]].name;
 }
@@ -199,4 +223,4 @@ async function portalUrl(db, cfg, fetchImpl, studio) {
 
 const isChoice = (c) => CHOICE.test(String(c || ''));
 
-module.exports = { isChoice, PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, changePlan, verify, handle, portalUrl, choiceOfPrice };
+module.exports = { isChoice, PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, previewChange, changePlan, verify, handle, portalUrl, choiceOfPrice };

@@ -87,6 +87,21 @@ const STYLE = `
   .checklist li.done .tick { background: var(--primary); border-color: var(--primary); }
   .checklist li.done > span:last-child { color: var(--ink-soft); text-decoration: line-through; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* Checkboxes: a small rounded box with a drawn tick, in the brand colour (not stretched by table input widths) */
+  input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0;
+    border: 1.5px solid var(--ink-soft); border-radius: 5px; background: var(--surface); display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle; }
+  input[type="checkbox"]::before { content: ""; width: 10px; height: 10px; background: #fff; transform: scale(0); transition: transform .12s ease-out;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%); }
+  input[type="checkbox"]:checked { background: var(--primary); border-color: var(--primary); }
+  input[type="checkbox"]:checked::before { transform: scale(1); }
+  input[type="checkbox"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  label.check { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-small); white-space: nowrap; cursor: pointer; }
+  /* The month page: "Mark as paid" on its own line under each person */
+  tr.has-sub td { border-bottom: none; }
+  tr.sub td { text-align: left; white-space: normal; padding-top: 0; }
+  .paidform { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: 0; }
+  .paidform .lbl { font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); }
+  td .paidform input.n { width: 13rem; } td .paidform input.d { width: 10rem; text-align: left; }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
 `;
 
@@ -109,7 +124,7 @@ function layout(title, body, opts = {}) {
   }
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
-    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
+    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
     '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
     (opts.studio && opts.studio.locked ? '<div class="locked-bar" role="note"><b>' + esc(opts.studio.name) + ' is read-only</b> until it has a plan. Everything is still here. ' +
@@ -254,6 +269,37 @@ function planChoicePage({ studio, csrf, choice, plans, message, links }) {
     studio ? { studio, csrf } : {});
 }
 
+/** An amount in cents, as Paddle gives it: "€35.00". */
+function cash(cents, currency) {
+  try { return new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(cents / 100); } catch (e) { return (cents / 100).toFixed(2) + ' ' + currency; }
+}
+
+/** Confirming a plan change: what Paddle charges or credits now, and the next payment. Nothing changes until the owner confirms. */
+function planChangePage({ studio, csrf, choice, plans, preview: pv }) {
+  const label = (k) => { const [pl, pe] = String(k || '').split(':'); return plans[pl] ? plans[pl].name + ', ' + plans[pl].prices[pe] : 'your current plan'; };
+  const period = choice.split(':')[1] === 'yearly' ? 'year' : 'month';
+  const charge = pv.now.action === 'charge' && pv.now.amount > 0;
+  const now = !pv.now.amount ? '<p>Nothing is charged now.</p>'
+    : charge ? '<p>Paddle charges <b>' + esc(cash(pv.now.amount, pv.now.currency)) + '</b> now, to the card or account you pay with. That\'s the difference for the rest of your current period.</p>'
+      : '<p>Paddle credits <b>' + esc(cash(pv.now.amount, pv.now.currency)) + '</b> to your Paddle account for the rest of your current period. It\'s taken off your next payments.</p>';
+  const next = pv.next ? '<p>After that: <b>' + esc(cash(pv.next.amount, pv.next.currency)) + '</b> on ' + esc(when(pv.next.date)) + ', then every ' + period + '.</p>' : '';
+  return layout('Change plan', '<div style="max-width:36rem"><h1 class="h1">Change to the ' + esc(pv.name) + ' plan</h1>' +
+    '<p class="lead">From <b>' + esc(label(pv.current)) + '</b> to <b>' + esc(label(choice)) + '</b>.</p>' + now + next +
+    '<p class="muted">These amounts come from Paddle and include any tax. Paddle emails you the invoice. A smaller plan never removes anything; it only stops you adding more.</p>' +
+    '<form method="post" action="/studio/billing/change" class="keep" style="margin-top:var(--s-5)">' + hidden(csrf) +
+    '<input type="hidden" name="choice" value="' + esc(choice) + '"><input type="hidden" name="confirm" value="1">' +
+    '<button class="btn btn-primary" type="submit">' + (charge ? 'Confirm and pay ' + esc(cash(pv.now.amount, pv.now.currency)) : 'Confirm the change') + '</button>' +
+    ' <a class="text-link" href="/studio/settings#plan" style="margin-left:var(--s-3)">Keep my plan</a></form></div>', { studio, csrf, settings: true });
+}
+
+/** Manage billing: forwards to Paddle's customer portal. (A form may only lead to dioba.app, so the form comes here and this page moves on.) */
+function openBillingPage(url, opts) {
+  return layout('Opening billing', '<div style="max-width:32rem"><h1 class="h1">Opening Paddle\'s billing page</h1>' +
+    '<p class="lead">Invoices, your payment method and cancelling are there.</p>' +
+    '<p><a class="btn btn-primary" href="' + esc(url) + '">Open billing</a></p><p class="muted">If it doesn\'t open by itself, press the button.</p></div>',
+    Object.assign({ head: '<meta http-equiv="refresh" content="0;url=' + esc(url) + '">' }, opts));
+}
+
 /** The studio's plan (only when Paddle is set up). The owner chooses or changes one, or opens Paddle's billing portal. */
 function planPanel(d) {
   const { studio, csrf, billing: b, plans, usage = {} } = d;
@@ -286,7 +332,7 @@ function planPanel(d) {
       (b.sub.scheduled_change && /^cancel/.test(b.sub.scheduled_change) ? '<p class="muted">Cancelled: it ends on ' + day(b.sub.scheduled_change.split(' ')[1]) + '.</p>'
         : b.sub.period_ends_at ? '<p class="muted">Renews on ' + day(b.sub.period_ends_at) + '.</p>' : '') + uses +
       (owner ? '<form method="post" action="/studio/billing/portal" class="keep">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Manage billing</button></form><p class="muted" style="margin-top:var(--s-2)">Invoices, payment method and cancelling, on Paddle.</p>' : '') +
-      (cards ? '<h3 style="margin-top:var(--s-5)">Change plan</h3><p class="muted">Paddle charges or credits the difference straight away. A smaller plan never removes anything; it only stops you adding more.</p><div class="plans">' + cards + '</div>' : '');
+      (cards ? '<h3 style="margin-top:var(--s-5)">Change plan</h3><p class="muted">Pick a plan to see what it costs now and later. Nothing changes until you confirm.</p><div class="plans">' + cards + '</div>' : '');
   } else {
     const intro = b.free ? '<p><b>Free beta</b> · ' + esc(studio.name) + ' doesn\'t need a plan. When you\'re ready to support Dioba, the founding plan locks in its price for life.</p>'
       : '<p><b>No plan</b> · Choose one to keep using Dioba Sync. Paying yearly gets you two months free.</p>';
@@ -464,4 +510,4 @@ function historyPage(d) {
   { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, settingsPage, planChoicePage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, settingsPage, planChoicePage, planChangePage, openBillingPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };

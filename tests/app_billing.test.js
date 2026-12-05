@@ -33,6 +33,9 @@ async function fakePaddle(url, o = {}) {
   const ok = (data) => ({ ok: true, status: 200, json: async () => ({ data }) });
   if (apiDown) return { ok: false, status: 503, json: async () => ({ error: { detail: 'down' } }) };
   if (o.method === 'POST' && u.pathname === '/transactions') return ok({ id: 'txn_' + calls.length + 'abc', checkout: { url: body.checkout.url + '?_ptxn=txn_' + calls.length + 'abc' } });
+  const pm = u.pathname.match(/^\/subscriptions\/(sub_\w+)\/preview$/);
+  if (pm && subs[pm[1]] && o.method === 'PATCH') return ok({ currency_code: 'EUR', update_summary: { result: { action: 'charge', amount: '35000', currency_code: 'EUR' } },
+    next_transaction: { billing_period: { starts_at: '2027-01-06T10:00:00Z' }, details: { totals: { grand_total: '39000', currency_code: 'EUR' } } } });
   const sm = u.pathname.match(/^\/subscriptions\/(sub_\w+)$/);
   if (sm && subs[sm[1]] && o.method === 'PATCH') { subs[sm[1]] = Object.assign({}, subs[sm[1]], { items: [{ price: { id: body.items[0].price_id } }] }); return ok(subs[sm[1]]); }
   if (sm && subs[sm[1]]) return ok(subs[sm[1]]);
@@ -173,9 +176,12 @@ test('later events update the plan whatever their order; cancelling shows the en
   assert.strictEqual((await webhook({ event_id: 'evt_9', event_type: 'subscription.updated', data: { id: 'sub_unknown', custom_data: { studio_id: '9999' } } })).status, 200);   // not ours: ignored
 });
 
-test('Manage billing opens Paddle\'s customer portal; only for the owner', async () => {
+test('Manage billing opens Paddle\'s customer portal through a page on dioba.app (form-action allows only dioba.app); only for the owner', async () => {
   const r = await req('POST', '/studio/billing/portal', { cookie: owner.cookie, form: { csrf: owner.csrf } });
-  assert.strictEqual(r.headers.location, 'https://sandbox-customer-portal.paddle.com/cpl_123');
+  assert.strictEqual(r.status, 200);
+  assert.match(r.body, /<meta http-equiv="refresh" content="0;url=https:\/\/sandbox-customer-portal\.paddle\.com\/cpl_123">/);
+  assert.match(r.body, /href="https:\/\/sandbox-customer-portal\.paddle\.com\/cpl_123">Open billing/);
+  assert.match(r.headers['content-security-policy'], /form-action 'self'/);
   assert.match(msg(await req('POST', '/studio/billing/portal', { cookie: editor.cookie, form: { csrf: editor.csrf } })), /Only the owner/);
   const again = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, choice: 'indie:monthly' } });
   assert.match(msg(again), /already has a plan/);
@@ -211,10 +217,20 @@ test('an Indie plan allows 1 game and 2 logins; more is refused, nothing is remo
   assert.match(h, /€19 a month · <b>your plan<\/b>/);
 });
 
-test('changing plan updates the Paddle subscription, prorated at once, and the new limits apply straight away', async () => {
+test('changing plan first shows Paddle\'s preview and changes nothing; after confirming, the subscription changes and the new limits apply', async () => {
   const D = db.prepare("SELECT id FROM studios WHERE email = 'hi@small.games'").get().id;
   const d = await login(D);
+  const patches = calls.filter((c) => c.method === 'PATCH').length;
   let r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly' } });
+  assert.strictEqual(r.status, 200);
+  assert.match(r.body, /From <b>Indie, €19 a month<\/b> to <b>Studio, €390 a year<\/b>/);
+  assert.match(r.body, /Paddle charges <b>€350\.00<\/b> now/);
+  assert.match(r.body, /After that: <b>€390\.00<\/b> on .*2027.*, then every year/);
+  assert.match(r.body, /name="confirm" value="1"[\s\S]*Confirm and pay €350\.00/);
+  const sent = calls.filter((c) => c.method === 'PATCH').slice(patches);
+  assert.deepStrictEqual(sent.map((c) => c.path), ['/subscriptions/sub_small/preview'], 'only the preview, no change yet');
+  assert.deepStrictEqual({ ...db.prepare('SELECT plan FROM subscriptions WHERE studio_id = ?').get(D) }, { plan: 'indie' });
+  r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly', confirm: '1' } });
   assert.match(msg(r), /Changed to the Studio plan/);
   const patch = calls.filter((c) => c.method === 'PATCH').pop();
   assert.strictEqual(patch.path, '/subscriptions/sub_small');

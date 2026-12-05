@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS team_members (
   cap_cents INTEGER,                         -- NULL = no cap
   flat_cents INTEGER,                        -- NULL = no flat pay
   flat_when TEXT NOT NULL DEFAULT 'once' CHECK (flat_when IN ('once', 'monthly')),
+  joined TEXT,                               -- 'YYYY-MM' the person joined; NULL = from the start
   link_hash TEXT UNIQUE,                     -- sha256 of the private statements link token
   link_enc TEXT,                             -- the same token, encrypted, so the studio can copy the link
   created_at TEXT NOT NULL
@@ -229,6 +230,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 10: people who join a game later
+  if (!columns(db, 'team_members').includes('joined')) db.exec('ALTER TABLE team_members ADD COLUMN joined TEXT');
   // Release 9: four plan tiers, paid monthly or yearly
   if (!columns(db, 'subscriptions').includes('billing_period')) db.exec('ALTER TABLE subscriptions ADD COLUMN billing_period TEXT');
   // Release 8: paid plans. Every studio that exists now is a beta studio, free for good unless changed.

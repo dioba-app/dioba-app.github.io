@@ -23,13 +23,15 @@ function calc(db, game) {
   const settings = revenue.settings(db, game);
   const months = revenue.rows(db, game);
   const members = team.list(db, game.id);
+  // The first month (index) each person is paid for: 0 = from the start; past the last month = not yet
+  const joinIndex = members.map((m) => { if (!m.joined) return 0; const k = months.findIndex((r) => r.month >= m.joined); return k < 0 ? months.length : k; });
   const result = Engine.compute({
     advance: settings.advance_cents / 100, recoupFlat: !!settings.recoup_flat,
     team: members.map((m) => ({ name: m.name, role: m.role, share: m.share_pct / 100, starts: m.starts,
-      cap: m.cap_cents == null ? null : m.cap_cents / 100, flat: m.flat_cents == null ? null : m.flat_cents / 100, flatWhen: m.flat_when })),
+      cap: m.cap_cents == null ? null : m.cap_cents / 100, flat: m.flat_cents == null ? null : m.flat_cents / 100, flatWhen: m.flat_when, from: joinIndex[members.indexOf(m)] })),
     revenue: months.map((r) => r.receivedCents / 100)
   });
-  return { game, settings, months, members, result };
+  return { game, settings, months, members, joinIndex, result };
 }
 
 /** One person's statement for one month, in whole cents. */
@@ -40,7 +42,7 @@ function statementFor(c, i, j) {
     name: who.name, role: who.role, sharePct: who.share_pct, starts: who.starts,
     revenue: cents(m.revenue), recouped: cents(m.recouped), leftToRecoup: cents(m.leftToRecoup),
     base: cents(p.base), share: cents(p.amount), flat: cents(p.flat), total: cents(p.total),
-    upfront: i === 0 ? cents(c.result.upfront[j]) : 0,
+    upfront: i === c.joinIndex[j] ? cents(c.result.upfront[j]) : 0,     // a one-time fee shows on their first statement
     paidSoFar: cents(p.paidSoFar), cap: who.cap_cents, capLeft: p.capLeft == null ? null : cents(p.capLeft)
   };
 }
@@ -64,7 +66,7 @@ function monthView(db, game, month) {
   const people = c.members.map((who, j) => {
     const st = statementFor(c, i, j);
     const s = sent[who.id + '|' + month] || null;
-    return { member: who, statement: st, sent: s, changed: !!s && s.total_cents !== st.total };
+    return { member: who, statement: st, sent: s, changed: !!s && s.total_cents !== st.total, notYet: i < c.joinIndex[j] };
   });
   return { calc: c, index: i, month, row: c.result.months[i], revenueRow: c.months[i], people };
 }
@@ -79,6 +81,7 @@ async function sendMonth(db, secret, game, month, { baseUrl, send, studio }) {
   const out = { sent: [], skipped: [], failed: [], nothing: [] };
   for (const p of v.people) {
     if (p.sent && !p.changed) continue;
+    if (p.notYet) continue;                     // joined after this month: no statement
     // someone with no share and nothing this month (e.g. a one-time fee paid upfront) gets no email
     if (!p.sent && p.statement.total === 0 && !p.member.share_pct) { out.nothing.push(p.member.name); continue; }
     if (!p.member.email) { out.skipped.push(p.member.name); continue; }

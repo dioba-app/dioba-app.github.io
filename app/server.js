@@ -423,8 +423,12 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (studio.realRole !== 'owner') return flash(res, 'Only the owner of ' + studio.name + ' can choose or change its plan.', true, '/studio/settings');
         if (studio.demo_until) return flash(res, 'The demo can\'t buy a plan.', true, '/studio/settings');
         try {
-          if (p === '/studio/billing/portal') return redirect(res, await paddle.portalUrl(db, pay, payFetch, studio));
+          if (p === '/studio/billing/portal') return html(res, 200, pages.openBillingPage(await paddle.portalUrl(db, pay, payFetch, studio), { studio, csrf: sess.csrf }));
           const choice = String(f.choice || '');
+          if (p === '/studio/billing/change' && f.confirm !== '1') {         // first: what it costs, from Paddle; nothing changes yet
+            const preview = await paddle.previewChange(db, pay, payFetch, studio, choice);
+            return html(res, 200, pages.planChangePage({ studio, csrf: sess.csrf, choice, plans: paddle.PLANS, preview }));
+          }
           if (p === '/studio/billing/change') {
             const name = await paddle.changePlan(db, pay, payFetch, studio, choice);
             log_(null, 'Plan changed', name + ', ' + choice.split(':')[1]);

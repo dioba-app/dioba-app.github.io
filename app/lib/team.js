@@ -31,34 +31,37 @@ function fields(f) {
   const share = num(f.share_pct, { min: 0, max: 100 }) ?? 0;
   const cap = num(f.cap, { min: 0, max: 1e10, money: true });
   const flat = num(f.flat, { min: 0, max: 1e10, money: true });
+  const joined = String(f.joined || '').trim().slice(0, 7);
+  if (joined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(joined)) throw new Error('The month ' + name + ' joined must look like 2026-03.');
   return {
     name, role: String(f.role || '').trim().slice(0, 80), email, share_pct: share, starts,
-    cap_cents: cap == null ? null : Math.round(cap * 100), flat_cents: flat == null || flat === 0 ? null : Math.round(flat * 100), flat_when: flatWhen
+    cap_cents: cap == null ? null : Math.round(cap * 100), flat_cents: flat == null || flat === 0 ? null : Math.round(flat * 100), flat_when: flatWhen,
+    joined: joined || null
   };
 }
 
 /** A person's terms in words, for the history. */
 function describe(v) {
   return [v.role, v.email || 'no email', v.share_pct + '% of ' + (v.starts === 'after' ? 'revenue after recoupment' : 'all revenue'),
-    v.cap_cents != null ? 'cap ' + (v.cap_cents / 100).toFixed(2) : '', v.flat_cents ? 'flat ' + (v.flat_cents / 100).toFixed(2) + (v.flat_when === 'monthly' ? ' every month' : ' once') : '']
+    v.cap_cents != null ? 'cap ' + (v.cap_cents / 100).toFixed(2) : '', v.flat_cents ? 'flat ' + (v.flat_cents / 100).toFixed(2) + (v.flat_when === 'monthly' ? ' every month' : ' once') : '', v.joined ? 'joined ' + v.joined : '']
     .filter(Boolean).join(', ');
 }
 
 function add(db, game, f) {
   const v = fields(f);
   if (db.prepare('SELECT COUNT(*) AS n FROM team_members WHERE game_id = ?').get(game.id).n >= MAX_MEMBERS) throw new Error('A game can have up to ' + MAX_MEMBERS + ' people.');
-  const r = db.prepare(`INSERT INTO team_members (studio_id, game_id, name, role, email, share_pct, starts, cap_cents, flat_cents, flat_when, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(game.studio_id, game.id, v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, now());
+  const r = db.prepare(`INSERT INTO team_members (studio_id, game_id, name, role, email, share_pct, starts, cap_cents, flat_cents, flat_when, joined, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(game.studio_id, game.id, v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, v.joined, now());
   return { id: Number(r.lastInsertRowid), detail: describe(v) };
 }
 
 /** Saves a person's terms. Returns the list of what changed, for the history. */
 function update(db, member, f) {
   const v = fields(f);
-  db.prepare(`UPDATE team_members SET name = ?, role = ?, email = ?, share_pct = ?, starts = ?, cap_cents = ?, flat_cents = ?, flat_when = ?
-    WHERE studio_id = ? AND id = ?`).run(v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, member.studio_id, member.id);
-  const label = { name: 'name', role: 'role', email: 'email', share_pct: 'share %', starts: 'share of', cap_cents: 'cap', flat_cents: 'flat pay', flat_when: 'flat pay is paid' };
-  const show = (k, x) => x == null || x === '' ? '(none)' : /cents/.test(k) ? (x / 100).toFixed(2) : k === 'starts' ? (x === 'after' ? 'after recoupment' : 'all revenue') : String(x);
+  db.prepare(`UPDATE team_members SET name = ?, role = ?, email = ?, share_pct = ?, starts = ?, cap_cents = ?, flat_cents = ?, flat_when = ?, joined = ?
+    WHERE studio_id = ? AND id = ?`).run(v.name, v.role, v.email, v.share_pct, v.starts, v.cap_cents, v.flat_cents, v.flat_when, v.joined, member.studio_id, member.id);
+  const label = { name: 'name', role: 'role', email: 'email', share_pct: 'share %', starts: 'share of', cap_cents: 'cap', flat_cents: 'flat pay', flat_when: 'flat pay is paid', joined: 'joined' };
+  const show = (k, x) => x == null || x === '' ? (k === 'joined' ? '(from the start)' : '(none)') : /cents/.test(k) ? (x / 100).toFixed(2) : k === 'starts' ? (x === 'after' ? 'after recoupment' : 'all revenue') : String(x);
   return Object.keys(v).filter((k) => String(member[k] ?? '') !== String(v[k] ?? '')).map((k) => label[k] + ' ' + show(k, member[k]) + ' → ' + show(k, v[k]));
 }
 
