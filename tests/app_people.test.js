@@ -58,6 +58,7 @@ test('every studio has its owner: the email it was made for', async () => {
   const home = await req('GET', '/studio/settings', { cookie: owner.cookie });
   assert.match(home.body, /<h2>People<\/h2>/);
   assert.match((await req('GET', '/studio/', { cookie: owner.cookie })).body, /href="\/studio\/settings"/);
+  assert.strictEqual((await req('GET', '/studio/settings')).headers.location, '/studio/login');   // logged out: log in first
   assert.match(home.body, /lead@moth\.games <span class="muted">\(you\)<\/span><\/td><td class="l">Owner/);
   assert.match(home.body, /action="\/studio\/people\/invite"/);
 });
