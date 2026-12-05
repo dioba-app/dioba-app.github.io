@@ -307,7 +307,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
           }
           return html(res, 200, pp.collaboratorPage(view, opts), { 'Referrer-Policy': 'no-referrer' });
         }
-        if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
+        if (!sess) return /^\/studio\/(games|team|payouts|history|settings)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
         if (p === '/studio/settings') return settingsView(res, sess, url);
