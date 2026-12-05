@@ -151,7 +151,8 @@ function layout(title, body, opts = {}) {
   }
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
-    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' + (opts.head || '') + '</head>' +
+    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' +
+    '<script src="/assets/datepicker.js?v=20261205"></script>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
     '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
     (opts.studio && !opts.studio.demo_until && betaOn() ? betaBar() : '') +

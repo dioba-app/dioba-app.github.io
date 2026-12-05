@@ -22,7 +22,7 @@ function memberFields(m, cur, suffix) {
     '<details class="more"' + (more ? ' open' : '') + '><summary>More: role, joined later, a cap, flat pay</summary>' +
     '<div class="row" style="margin-top:var(--s-2)">' +
     '<label class="f">Role<input class="input"' + n('role') + ' value="' + esc(v.role) + '" maxlength="80" placeholder="e.g. Composer" style="width:11rem"></label>' +
-    '<label class="f">Joined (month, empty = from the start)<input class="input" type="month"' + n('joined') + ' value="' + esc(v.joined || '') + '" placeholder="2026-03" pattern="\\d{4}-\\d{2}" style="width:12rem"></label>' +
+    '<label class="f">Joined (month, empty = from the start)<input class="input" type="month"' + n('joined') + ' value="' + esc(v.joined || '') + '" data-empty="From the start" placeholder="2026-03" pattern="\\d{4}-\\d{2}" style="width:12rem"></label>' +
     '<label class="f">Cap (' + esc(cur) + ', empty = none)<input class="input"' + n('cap') + ' inputmode="decimal" value="' + amountInput(v.cap_cents) + '" style="width:8rem"></label>' +
     '<label class="f">Flat pay (' + esc(cur) + ')<input class="input"' + n('flat') + ' inputmode="decimal" value="' + amountInput(v.flat_cents) + '" placeholder="0.00" style="width:8rem"></label>' +
     '<label class="f">Flat pay is paid<select class="input"' + n('flat_when') + '><option value="once"' + (v.flat_when === 'once' ? ' selected' : '') + '>Once, upfront</option>' +
@@ -160,7 +160,7 @@ function monthPage(d) {
         : '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="paidform">' + hidden(csrf) +
           '<span class="lbl">Mark as paid</span>' +
           '<input class="input n" name="method" placeholder="How, e.g. Bank transfer" maxlength="60" aria-label="How ' + esc(who.name) + ' was paid">' +
-          '<input class="input d" type="date" name="paid_at" value="' + esc(today) + '" aria-label="Date paid">' +
+          '<input class="input d" type="date" name="paid_at" value="' + esc(today) + '" required aria-label="Date paid">' +
           (who.email ? '<label class="check" title="Email ' + esc(who.name) + ' that this statement is paid"><input type="checkbox" name="notify" value="1" checked> Email ' + esc(who.name) + '</label>' : '') +
           '<button class="btn btn-sm" type="submit">Mark paid</button></form>';
     return '<tr' + (paidForm ? ' class="has-sub"' : '') + '><td class="b">' + esc(who.name) + '<div class="muted" style="font-weight:400">' + (who.email ? esc(who.email) : 'No email') + '</div></td>' +
