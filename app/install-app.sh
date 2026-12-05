@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs or updates the Dioba Sync prototype on this server. Run as root from the repo:
-#   sh /var/www/dioba/app/install-app.sh
+#   sh /opt/dioba-site/app/install-app.sh
 # Safe to run again after every update: it copies the new code; the database and secret key stay.
 set -eu
 

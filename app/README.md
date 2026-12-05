@@ -25,7 +25,7 @@ Node.js only, no npm packages: SQLite comes built into Node (`node:sqlite`, Node
 
 ```
 dioba-update-site
-sh /var/www/dioba/app/install-app.sh
+sh /opt/dioba-site/app/install-app.sh
 ```
 
 It checks Node.js, creates the `dioba-app` user, copies the code, creates the encryption key once, and turns on the
@@ -56,7 +56,7 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
 
 1. **nginx**: the `/studio/` lines are in `server/dioba-api.nginx.conf`. Copy it again and reload (also after an
    update that changes it; the December 2026 games release raised the upload size to 6 MB for sales reports):
-   `cp /var/www/dioba/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx`
+   `cp /opt/dioba-site/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx`
 2. **Resend** (login and statement emails):
    - In Resend, add the domain `dioba.app` and add the DNS records it shows at your domain registrar. Wait until
      Resend says *Verified*.
@@ -172,7 +172,7 @@ rm -f /var/lib/dioba-app/dioba-app.db-wal /var/lib/dioba-app/dioba-app.db-shm /v
 systemctl start dioba-studio dioba-api
 ```
 
-On a new server, install first (`dioba-update-site`, `sh /var/www/dioba/app/install-app.sh`, the API's install),
+On a new server, install first (`dioba-update-site`, `sh /opt/dioba-site/app/install-app.sh`, the API's install),
 put the saved backup key in `/etc/dioba-app/backup.key` and the storage settings in `backup.env`, then restore as
 above and also copy `/root/restore/secret.key` to `/etc/dioba-app/secret.key`. Any backup can be checked without
 restoring it with `dioba-backup verify latest`.

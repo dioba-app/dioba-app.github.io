@@ -53,11 +53,17 @@ After a new version is pushed, on the server (as root):
 
 ```
 dioba-update-site
-sh /var/www/dioba/server/install.sh
-cp /var/www/dioba/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx
+sh /opt/dioba-site/server/install.sh
+cp /opt/dioba-site/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx
 ```
 
 The install step replaces the program and restarts it; the database stays. The nginx step is only needed when `dioba-api.nginx.conf` changed.
+
+`/opt/dioba-site` is the git checkout; it isn't web-served, and installs always run from there. `dioba-update-site`
+publishes only the website's own files to `/var/www/dioba` (an allowlist: the root `*.html` pages, `assets/`,
+`calculator/`, `robots.txt`, `sitemap.xml`, `llms.txt`, `site.webmanifest` and `.well-known/security.txt`) and deletes
+anything else there. When `server/dioba-update-site` itself changes:
+`install -m 755 /opt/dioba-site/server/dioba-update-site /usr/local/bin/dioba-update-site`.
 
 ## Admin page
 
@@ -70,7 +76,7 @@ The install step replaces the program and restarts it; the database stays. The n
 - **Dioba Sync accounts**: add beta and test accounts for the web app (a test account can get a sample game, six
   months of revenue and three people), get a one-time **Login link** to try an account in a private window, email an
   invite, and delete accounts. These live in the web app's database; see `app/README.md`. If the section says it isn't
-  connected, run `sh /var/www/dioba/app/install-app.sh` as root.
+  connected, run `sh /opt/dioba-site/app/install-app.sh` as root.
 - **Dioba Sync licences**: create a key (`DIOBA-XXXX-XXXX-XXXX-XXXX`), revoke or restore it, and see how many sheets use it and when it last checked in.
 
 Ten wrong passwords from one address lock it out for 15 minutes. Admin forms carry a token, so other sites can't submit them.

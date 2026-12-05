@@ -432,7 +432,7 @@ class Accounts:
     def call(self, method, path, data=None):
         token = self.token()
         if not token:
-            raise AccountsError('Not connected to the web app yet. On the server, as root, run: sh /var/www/dioba/app/install-app.sh')
+            raise AccountsError('Not connected to the web app yet. On the server, as root, run: sh /opt/dioba-site/app/install-app.sh')
         body = json.dumps(data or {}).encode() if method == 'POST' else None
         req = urllib.request.Request(self.url + path, data=body, method=method,
                                      headers={'X-Dioba-Bridge': token, 'Content-Type': 'application/json'})
@@ -445,7 +445,7 @@ class Accounts:
             except Exception:
                 msg = None
             if e.code == 404 and not msg or msg == 'Not found':
-                raise AccountsError('The web app refused the connection. On the server, as root, run: sh /var/www/dioba/app/install-app.sh')
+                raise AccountsError('The web app refused the connection. On the server, as root, run: sh /opt/dioba-site/app/install-app.sh')
             raise AccountsError(msg or 'The web app answered with an error (%d).' % e.code)
         except (urllib.error.URLError, OSError, ValueError):
             raise AccountsError("The Dioba Sync web app isn't answering. On the server: systemctl status dioba-studio")
