@@ -97,6 +97,15 @@ const STYLE = `
   .person-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
   .person-head h3 { margin: 0; }
   .next-steps { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-6); }
+  .person { margin-bottom: var(--s-4); }
+  .person.new { border-style: dashed; }
+  .person .remove { color: var(--error); }
+  .savebar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-top: var(--s-5);
+    padding: var(--s-3) var(--s-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 -6px 18px rgba(43, 30, 23, .08); }
+  details.linkrow { padding: var(--s-2) 0; border-top: 1px solid var(--rule); }
+  details.more-people { margin-bottom: var(--s-4); }
+  details.more-people > summary { cursor: pointer; font-weight: 600; padding: var(--s-2) 0; margin-bottom: var(--s-3); }
+  details.linkrow > summary { cursor: pointer; font-weight: 600; }
   .checklist li.done > span:last-child { color: var(--ink-soft); text-decoration: line-through; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* Checkboxes: a small rounded box with a drawn tick, in the brand colour (not stretched by table input widths) */

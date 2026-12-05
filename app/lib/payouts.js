@@ -56,6 +56,16 @@ function sentFor(db, game, month) {
   return out;
 }
 
+/**
+ * Whether a person's statement for a month still needs sending: new, or changed since it was sent. Nobody gets a
+ * statement for a month before they joined, and nobody gets an empty one (nothing owed and no share, or no revenue at all).
+ */
+function isDue(notYet, sent, changed, total, sharePct, revenueCents) {
+  if (notYet) return false;
+  if (sent) return changed;
+  return !(total === 0 && (!sharePct || revenueCents === 0));
+}
+
 /** Everything the month page needs: each person's draft next to what was sent. */
 function monthView(db, game, month) {
   if (!MONTH.test(String(month))) return null;
@@ -66,7 +76,8 @@ function monthView(db, game, month) {
   const people = c.members.map((who, j) => {
     const st = statementFor(c, i, j);
     const s = sent[who.id + '|' + month] || null;
-    return { member: who, statement: st, sent: s, changed: !!s && s.total_cents !== st.total, notYet: i < c.joinIndex[j] };
+    const changed = !!s && s.total_cents !== st.total, notYet = i < c.joinIndex[j];
+    return { member: who, statement: st, sent: s, changed, notYet, due: isDue(notYet, !!s, changed, st.total, who.share_pct, st.revenue) };
   });
   return { calc: c, index: i, month, row: c.result.months[i], revenueRow: c.months[i], people };
 }
@@ -80,10 +91,8 @@ async function sendMonth(db, secret, game, month, { baseUrl, send, studio }) {
   if (!v) throw new Error('There is no revenue for that month yet.');
   const out = { sent: [], skipped: [], failed: [], nothing: [] };
   for (const p of v.people) {
-    if (p.sent && !p.changed) continue;
-    if (p.notYet) continue;                     // joined after this month: no statement
-    // someone with no share and nothing this month (e.g. a one-time fee paid upfront) gets no email
-    if (!p.sent && p.statement.total === 0 && !p.member.share_pct) { out.nothing.push(p.member.name); continue; }
+    // Already sent and unchanged, joined later, or nothing to show (e.g. a month with no revenue): no email
+    if (!p.due) { if (!p.sent && !p.notYet) out.nothing.push(p.member.name); continue; }
     if (!p.member.email) { out.skipped.push(p.member.name); continue; }
     const token = team.linkToken(db, secret, p.member);
     const link = baseUrl + '/studio/s/' + token;
@@ -93,7 +102,8 @@ async function sendMonth(db, secret, game, month, { baseUrl, send, studio }) {
         emails.statement({ studio, member: p.member, game: game.name, month, s: p.statement, link, changed: p.changed })));
     } catch (e) { out.failed.push(p.member.name); continue; }
     db.prepare(`INSERT INTO statements (member_id, studio_id, month, total_cents, detail, sent_at, sent_to) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(member_id, month) DO UPDATE SET total_cents = excluded.total_cents, detail = excluded.detail, sent_at = excluded.sent_at, sent_to = excluded.sent_to`)
+      ON CONFLICT(member_id, month) DO UPDATE SET total_cents = excluded.total_cents, detail = excluded.detail, sent_at = excluded.sent_at, sent_to = excluded.sent_to,
+        paid_at = NULL, paid_method = NULL`)
       .run(p.member.id, game.studio_id, month, p.statement.total, JSON.stringify(p.statement), now(), p.member.email);
     out.sent.push(p.member.name + ' (' + amount + (p.changed ? ', corrected' : '') + ')');
   }
@@ -146,4 +156,4 @@ const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&'
 const money = (c, cur) => (c < 0 ? '-' : '') + cur + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthLabel = (ym) => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 
-module.exports = { calc, statementFor, sentFor, monthView, sendMonth, markPaid, collaboratorView, yearSummary, monthLabel, MONTH };
+module.exports = { isDue, calc, statementFor, sentFor, monthView, sendMonth, markPaid, collaboratorView, yearSummary, monthLabel, MONTH };

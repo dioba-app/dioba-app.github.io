@@ -76,7 +76,7 @@ test('pages: "Joins Aug 2026" on the month page, a dash on the overview, and the
   const o = pages.payoutsPage({ studio: { name: 'Moth Games', role: 'owner' }, csrf: 'x', calc: payouts.calc(db, game), sent: {}, games: [game] });
   assert.match(o, /title="Not on the team yet">—/);
   const t = pages.teamPage({ studio: { name: 'Moth Games', role: 'owner' }, csrf: 'x', members: team.list(db, game.id), settings: payouts.calc(db, game).settings, links: {}, game, games: [game] });
-  assert.match(t, /name="joined" value="2026-08"/);
+  assert.match(t, /name="joined\.\d+" value="2026-08"/);
   assert.match(t, /Joined \(month, empty = from the start\)/);
 });
 

@@ -65,6 +65,54 @@ function update(db, member, f) {
   return Object.keys(v).filter((k) => String(member[k] ?? '') !== String(v[k] ?? '')).map((k) => label[k] + ' ' + show(k, member[k]) + ' → ' + show(k, v[k]));
 }
 
+/*
+ * The Team page saves everyone at once. Its fields are named "name.<id>", "share_pct.<id>", ... for each person,
+ * "remove.<id>" to take someone off, and "name.new", ... for a person to add.
+ */
+const KEYS = ['name', 'role', 'email', 'share_pct', 'starts', 'cap', 'flat', 'flat_when', 'joined'];
+const NEW_ROWS = ['new', 'new2', 'new3', 'new4', 'new5'];      // the empty rows for adding people
+function rowOf(f, suffix) {
+  const o = {};
+  for (const k of KEYS) if (f[k + '.' + suffix] !== undefined) o[k] = f[k + '.' + suffix];
+  return o;
+}
+
+/** Reads and checks the whole Team form. Changes nothing; throws a message naming the person if a row is wrong. */
+function planAll(db, game, f) {
+  const members = list(db, game.id);
+  const removes = members.filter((m) => f['remove.' + m.id]);
+  const updates = [];
+  for (const m of members) {
+    if (f['remove.' + m.id] || f['name.' + m.id] === undefined) continue;
+    const raw = rowOf(f, m.id);
+    if (!String(raw.name || '').trim()) throw new Error('Give ' + m.name + ' a name, or tick "Remove from the team".');
+    fields(raw);
+    updates.push({ member: m, raw });
+  }
+  const adds = [];
+  for (const k of NEW_ROWS) {
+    const nraw = rowOf(f, k);
+    if (!['name', 'role', 'email', 'share_pct', 'cap', 'flat', 'joined'].some((x) => String(nraw[x] || '').trim())) continue;   // an empty row
+    if (!String(nraw.name || '').trim()) throw new Error('Give each new person a name, or empty their row.');
+    fields(nraw);
+    adds.push(nraw);
+  }
+  if (members.length - removes.length + adds.length > MAX_MEMBERS) throw new Error('A game can have up to ' + MAX_MEMBERS + ' people.');
+  return { removes, updates, adds };
+}
+
+/** Applies a checked Team form. Returns [what, detail] lines for the history. Run it inside a transaction. */
+function applyAll(db, game, plan) {
+  const lines = [];
+  for (const m of plan.removes) { remove(db, m); lines.push(['Person removed: ' + m.name, 'with their sent statements and link']); }
+  for (const u of plan.updates) {
+    const changed = update(db, u.member, u.raw);
+    if (changed.length) lines.push(['Person changed: ' + u.member.name, changed.join('; ')]);
+  }
+  for (const a of plan.adds) { const r = add(db, game, a); lines.push(['Person added: ' + String(a.name).trim().slice(0, 80), r.detail]); }
+  return lines;
+}
+
 /** Removes a person, their sent statements and their link. */
 function remove(db, member) {
   return Number(db.prepare('DELETE FROM team_members WHERE studio_id = ? AND id = ?').run(member.studio_id, member.id).changes);
@@ -90,4 +138,4 @@ function byLink(db, token) {
   return db.prepare('SELECT * FROM team_members WHERE link_hash = ?').get(hash(token)) || null;
 }
 
-module.exports = { list, get, add, update, remove, linkToken, newLink, byLink, describe, MAX_MEMBERS };
+module.exports = { list, get, add, update, remove, planAll, applyAll, linkToken, newLink, byLink, describe, MAX_MEMBERS };

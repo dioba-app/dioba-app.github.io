@@ -420,7 +420,8 @@ export function run(opts) {
     raf = requestAnimationFrame(frame);
     var dt = Math.min(clock.getDelta(), 1 / 30);
     simT += dt;
-    step(dt, simT);
+    try { step(dt, simT); }
+    catch (e) { freeze(); if (!ended) { ended = true; if (opts.onDone) opts.onDone(); } }
   }
 
   function step(dt, t) {

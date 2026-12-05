@@ -589,6 +589,26 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (changed.length) log_(game.id, 'Deal changed', changed.join('; '));
         return flash(res, 'Saved.', false, G('/team'));
       }
+      // The Team page: everyone's deal, removals, a new person and recoupment, checked first and saved together
+      if (rest === '/team/save') {
+        let dealChanged = [], lines = [];
+        try {
+          const plan = team.planAll(db, game, f);
+          db.exec('BEGIN');
+          try {
+            if (f.advance !== undefined) dealChanged = games.saveDeal(db, game, f);
+            lines = team.applyAll(db, game, plan);
+            db.exec('COMMIT');
+          } catch (e) { db.exec('ROLLBACK'); throw e; }
+        } catch (e) { return flash(res, e.message, true, G('/team')); }
+        if (dealChanged.length) log_(game.id, 'Deal changed', dealChanged.join('; '));
+        for (const [what, detail] of lines) log_(game.id, what, detail);
+        const names = (re) => lines.filter((l) => re.test(l[0])).map((l) => l[0].replace(re, ''));
+        const list = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+        const added = names(/^Person added: /), removed = names(/^Person removed: /);
+        return flash(res, !lines.length && !dealChanged.length ? 'Nothing to save: nothing changed.'
+          : 'Saved the team.' + (added.length ? ' Added ' + list(added) + '.' : '') + (removed.length ? ' Removed ' + list(removed) + '.' : ''), false, G('/team'));
+      }
       if (rest === '/team/add') {
         let r;
         try { r = team.add(db, game, f); } catch (e) { return flash(res, e.message, true, G('/team')); }

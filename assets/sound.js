@@ -13,11 +13,15 @@
   function save() { try { localStorage.setItem(KEY, JSON.stringify({ on: on, vol: vol })); } catch (e) { /* private window: not remembered */ } }
   function level() { return on ? vol * vol * 0.9 : 0; }     // squared: the slider feels even from quiet to loud
 
-  // Made on the first click or key press, when browsers allow sound
+  // Made as soon as sound is on. Browsers start it straight away if the visitor has used the site before; otherwise it
+  // waits for their first click, tap or key press (see unlock below).
   function ensure() {
     if (!AC) return null;
     if (!ctx) {
+      // iPhone and iPad: play through the silent switch, like a video would
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
       ctx = new AC();
+      ctx.onstatechange = function () { if (window.diobaSound && window.diobaSound.refresh) window.diobaSound.refresh(); };
       master = ctx.createGain();
       master.gain.value = level();
       var comp = ctx.createDynamicsCompressor();             // many coins at once never clip
@@ -26,7 +30,7 @@
       var d = noiseBuf.getChannelData(0);
       for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) { /* not allowed yet */ } }
     return ctx;
   }
   function setLevel() { if (master) master.gain.setTargetAtTime(level(), ctx.currentTime, 0.03); }
@@ -78,10 +82,19 @@
     }
   };
   function play(name, info) {
-    if (!on || !ctx || ctx.state !== 'running' || !SOUNDS[name] || voices > 48) return;
+    if (!on || !SOUNDS[name]) return;
+    if (!ctx || ctx.state !== 'running') { ensure(); if (!ctx || ctx.state !== 'running') return; }
+    if (voices > 48) return;
     SOUNDS[name](ctx.currentTime + 0.005, info);
   }
   window.diobaSound = { play: play };
+
+  // Sound is on but the browser is still holding it back: the first click, tap or key press anywhere lets it play
+  function unlock() { if (on) { ensure(); setLevel(); } }
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (e) { window.addEventListener(e, unlock, true); });
+  // Back from another tab: browsers may have paused the sound
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && on && ctx && ctx.state !== 'running') { try { ctx.resume(); } catch (e) { /* ignore */ } } });
+  if (on) ensure();
 
   // ---------- The control: a speaker button and a volume slider ----------
   function wire() {
@@ -89,8 +102,9 @@
     if (!box || !AC) return;
     var btn = document.getElementById('soundToggle'), slider = document.getElementById('soundVol'), label = btn.querySelector('.lbl');
     function show() {
+      var held = on && (!ctx || ctx.state !== 'running');             // on, but waiting for a click
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      label.textContent = on ? 'Sound on' : 'Sound off';
+      label.textContent = !on ? 'Sound off' : held ? 'Click for sound' : 'Sound on';
       slider.value = String(Math.round((on ? vol : 0) * 100));
       slider.setAttribute('aria-valuetext', on ? Math.round(vol * 100) + '%' : 'muted');
     }
@@ -110,11 +124,7 @@
       slider.setAttribute('aria-valuetext', on ? Math.round(vol * 100) + '%' : 'muted');
       save();
     });
-    // Sound was on last time: start it at the visitor's first click or key press
-    if (on) {
-      var unlock = function () { ensure(); setLevel(); ['pointerdown', 'keydown'].forEach(function (e) { window.removeEventListener(e, unlock, true); }); };
-      ['pointerdown', 'keydown'].forEach(function (e) { window.addEventListener(e, unlock, true); });
-    }
+    window.diobaSound.refresh = show;
     show();
     box.hidden = false;
   }

@@ -9,6 +9,7 @@ const { open } = require('../app/lib/db');
 const secretLib = require('../app/lib/secret');
 const studios = require('../app/lib/studios');
 const auth = require('../app/lib/auth');
+const team = require('../app/lib/team');
 const { createApp } = require('../app/server');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dioba-team-'));
@@ -180,6 +181,43 @@ test('a new link stops the old one; removing a person removes their statements',
   await req('POST', MYG + '/team/' + ana + '/delete', { cookie: me.cookie, form: { csrf: me.csrf } });
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM statements WHERE member_id = ?').get(ana).n, 0);
   assert.strictEqual((await req('GET', fresh)).status, 404);
+});
+
+
+test('the Team page saves everyone at once: changes, a new person, a removal and recoupment, or nothing if a row is wrong', async () => {
+  const before = team.list(db, myGame);
+  assert.ok(before.length >= 2, 'needs two people');
+  const [a, b] = before;
+  const page = await req('GET', MYG + '/team', { cookie: me.cookie });
+  assert.match(page.body, /action="\/studio\/games\/\d+\/team\/save"/);
+  assert.strictEqual((page.body.match(/>Save team</g) || []).length, 1, 'one Save button');
+  assert.doesNotMatch(page.body, />Save [^t<]/, 'no per-person Save');
+  const form = { csrf: me.csrf, advance: '1000', 'name.new': 'Noor', 'email.new': 'noor@example.com', 'share_pct.new': '5', 'starts.new': 'first' };
+  for (const m of before) Object.assign(form, { ['name.' + m.id]: m.name, ['email.' + m.id]: m.email, ['share_pct.' + m.id]: String(m.share_pct), ['starts.' + m.id]: m.starts });
+  form['share_pct.' + a.id] = '12';
+  form['remove.' + b.id] = '1';
+  // A wrong row: nothing at all is saved
+  let r = await req('POST', MYG + '/team/save', { cookie: me.cookie, form: Object.assign({}, form, { ['email.' + a.id]: 'nope' }) });
+  assert.match(msg(r), /err=The email for .* looks wrong/);
+  assert.strictEqual(team.list(db, myGame).length, before.length);
+  assert.strictEqual(team.get(db, studioId, a.id).share_pct, a.share_pct);
+  // All of it in one save
+  r = await req('POST', MYG + '/team/save', { cookie: me.cookie, form });
+  assert.match(msg(r), new RegExp('ok=Saved the team\\. Added Noor\\. Removed ' + b.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.'));
+  const after = team.list(db, myGame);
+  assert.strictEqual(team.get(db, studioId, a.id).share_pct, 12);
+  assert.strictEqual(team.get(db, studioId, b.id), null);
+  assert.ok(after.some((m) => m.name === 'Noor' && m.email === 'noor@example.com'));
+  assert.strictEqual(db.prepare('SELECT advance_cents FROM games WHERE id = ?').get(myGame).advance_cents, 100000);
+  // Saving again with no changes says so
+  const again = { csrf: me.csrf, advance: '1000' };
+  for (const m of after) Object.assign(again, { ['name.' + m.id]: m.name, ['email.' + m.id]: m.email, ['share_pct.' + m.id]: String(m.share_pct), ['starts.' + m.id]: m.starts, ['flat_when.' + m.id]: m.flat_when,
+    ['cap.' + m.id]: m.cap_cents == null ? '' : (m.cap_cents / 100).toFixed(2), ['flat.' + m.id]: m.flat_cents == null ? '' : (m.flat_cents / 100).toFixed(2), ['role.' + m.id]: m.role });
+  if (db.prepare('SELECT recoup_flat FROM games WHERE id = ?').get(myGame).recoup_flat) again.recoup_flat = '1';
+  assert.match(msg(await req('POST', MYG + '/team/save', { cookie: me.cookie, form: again })), /Nothing to save/);
+  // Another studio can't save this team
+  assert.notStrictEqual((await req('POST', MYG + '/team/save', { cookie: them.cookie, form: { csrf: them.csrf, 'name.new': 'Intruder' } })).status, 200);
+  assert.ok(!team.list(db, myGame).some((m) => m.name === 'Intruder'));
 });
 
 test('deleting the studio deletes its team and statements', async () => {

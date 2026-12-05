@@ -8,10 +8,11 @@
   var skipBtn = document.getElementById('skipIntro'), replayBtn = document.getElementById('replayIntro');
   var api = null, state = 'idle', token = 0;
 
-  function showLogo() {
+  var watchdog = 0;
+  function showLogo(finished) {
     if (state === 'logo') return;
-    state = 'logo'; token++;
-    if (api) api.freeze();
+    state = 'logo'; token++; clearTimeout(watchdog);
+    if (api && finished !== true) api.freeze();
     stage.classList.remove('logo'); void stage.offsetWidth; stage.classList.add('logo');
     skipBtn.hidden = true;
     replayBtn.hidden = stage.classList.contains('static');
@@ -39,13 +40,18 @@
           host: sceneEl, hud: hud,
           potAmount: document.getElementById('potAmount'), potLabel: document.getElementById('potLabel'),
           sound: window.diobaSound ? window.diobaSound.play : null,
-          onDone: function () { if (token === my) showLogo(); }
+          onDone: function () { if (token === my) showLogo(true); }
         });
-        if (!api) goStatic(); else state = 'playing';
+        if (!api) goStatic();
+        else {
+          state = 'playing';
+          // A safety net: whatever happens (a lost graphics context, a hidden tab), the logo shows in the end
+          watchdog = setTimeout(function () { if (token === my && state === 'playing') showLogo(); }, 30000);
+        }
       }).catch(function () { if (token === my) goStatic(); });
     });
   }
-  skipBtn.addEventListener('click', showLogo);
+  skipBtn.addEventListener('click', function () { showLogo(); });
   replayBtn.addEventListener('click', function () {
     if (api) { api.teardown(); api = null; }
     state = 'idle'; replayBtn.hidden = true;
