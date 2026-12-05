@@ -81,6 +81,28 @@ function invite({ studio, link, hours }) {
   return { subject, text, html };
 }
 
+/** An invite from a studio's owner to log in as an editor or a viewer. */
+function memberInvite({ studio, by, role, link, hours }) {
+  const subject = by + ' invited you to ' + studio.name + ' on Dioba Sync';
+  const days = Math.round(hours / 24);
+  const valid = days >= 2 ? days + ' days' : hours + ' hours';
+  const can = role === 'viewer' ? 'see its games, revenue, teams, payouts and statements (as a viewer, you can\'t change anything)'
+    : 'see and change its revenue, teams, deals and statements (as an editor)';
+  const text = by + ' invited you to ' + studio.name + ' on Dioba Sync, where you can ' + can + '.\n\nOpen this link to log in:\n' + link +
+    '\n\nThe link works once, for ' + valid + '. After that, log in any time at https://dioba.app/studio/login with this email; there\'s no password.\n\n' +
+    'Not expecting this? Ignore it, or reply to reach ' + by + '.\n\nDioba · dioba.app';
+  const html = frame({
+    title: subject, preheader: by + ' invited you to ' + studio.name + '. Log in with one click.',
+    body: h1('You\'re invited to ' + esc(studio.name)) +
+      p(esc(by) + ' invited you to <b style="color:' + C.ink + '">' + esc(studio.name) + '</b> on Dioba Sync, where you can ' + esc(can) + '.') +
+      button(link, 'Open ' + studio.name) +
+      p('The button works once, for ' + valid + '. After that, log in any time at <a href="' + BASE + '/studio/login" style="color:' + C.primary + '">dioba.app/studio/login</a> with this email; there\'s no password.') +
+      p('Not expecting this? Ignore it, or reply to reach ' + esc(by) + '.') + fallback(link),
+    footer: 'You got this because ' + esc(by) + ' invited this address to their studio on Dioba Sync.<br>' + dioFooter
+  });
+  return { subject, text, html };
+}
+
 /** A collaborator's statement email. s is the statement as sent (amounts in whole cents). */
 function statement({ studio, member, game, month, s, link, changed }) {
   const cur = s.currency, label = game + ', ' + monthName(month), total = money(s.total, cur);
@@ -137,4 +159,4 @@ function paid({ studio, member, game, month, total, currency, date, method, link
   return { subject, text, html };
 }
 
-module.exports = { login, invite, statement, paid, frame };
+module.exports = { login, invite, memberInvite, statement, paid, frame };

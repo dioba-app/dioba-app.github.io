@@ -9,8 +9,10 @@ function addStudio(db, name, email) {
   name = String(name || '').trim().slice(0, 80); email = String(email || '').trim().toLowerCase().slice(0, 254);
   if (!name) throw new Error('Give the studio a name.');
   if (!EMAIL.test(email)) throw new Error('That email address looks wrong.');
+  if (db.prepare('SELECT 1 FROM studio_people WHERE email = ?').get(email)) throw new Error(email + ' already has a Dioba Sync login.');
   return tx(db, () => {
     const id = Number(db.prepare('INSERT INTO studios (name, email, created_at) VALUES (?, ?, ?)').run(name, email, now()).lastInsertRowid);
+    db.prepare("INSERT INTO studio_people (studio_id, email, role, created_at) VALUES (?, ?, 'owner', ?)").run(id, email, now());   // its owner
     db.prepare("INSERT INTO games (studio_id, name, created_at) VALUES (?, 'My game', ?)").run(id, now());   // every studio starts with one game
     return id;
   });

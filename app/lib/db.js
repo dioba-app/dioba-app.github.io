@@ -65,15 +65,25 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   status TEXT NOT NULL DEFAULT 'running',    -- running, ok, partial, failed
   error TEXT
 );
+CREATE TABLE IF NOT EXISTS studio_people (    -- who can log in to a studio, and their role (lib/people.js)
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  email TEXT NOT NULL UNIQUE,                -- one studio per email address
+  role TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
+  invited_by TEXT,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS login_tokens (
   token_hash TEXT PRIMARY KEY,               -- sha256 of the token in the emailed link
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  person_id INTEGER REFERENCES studio_people(id) ON DELETE CASCADE,   -- who logs in (NULL in older rows: the owner)
   expires_at TEXT NOT NULL,
   used_at TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   session_hash TEXT PRIMARY KEY,             -- sha256 of the cookie value
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  person_id INTEGER REFERENCES studio_people(id) ON DELETE CASCADE,   -- who is logged in (NULL in older rows: the owner)
   csrf TEXT NOT NULL,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,                  -- at most SESSION_DAYS after login
@@ -196,6 +206,13 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 7: several people per studio, each with their own login and role. Every studio's own email is its owner.
+  for (const t of ['login_tokens', 'sessions']) {
+    if (!columns(db, t).includes('person_id')) db.exec('ALTER TABLE ' + t + ' ADD COLUMN person_id INTEGER REFERENCES studio_people(id) ON DELETE CASCADE');
+  }
+  db.exec(`INSERT INTO studio_people (studio_id, email, role, created_at)
+    SELECT id, email, 'owner', created_at FROM studios
+    WHERE id NOT IN (SELECT studio_id FROM studio_people WHERE role = 'owner') AND email NOT IN (SELECT email FROM studio_people)`);
   // Release 6 adds public demo studios
   if (!columns(db, 'studios').includes('demo_until')) db.exec('ALTER TABLE studios ADD COLUMN demo_until TEXT');
   // Release 5 ends sessions that haven't been used for a week

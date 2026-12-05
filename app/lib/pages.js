@@ -57,6 +57,12 @@ const STYLE = `
   .welcome { border-color: var(--primary); }
   .welcome .row { align-items: flex-end; }
   details.danger > summary { cursor: pointer; font-weight: 600; }
+  /* Viewers: every form that changes something is hidden (the server refuses them too) */
+  fieldset.viewonly { border: 0; padding: 0; margin: 0; min-width: 0; }
+  main.viewonly button[type="submit"], main.viewonly .edit-only, main.viewonly details.danger, main.viewonly details:has(form),
+  main.viewonly form:has(input:not([type="hidden"]), select, textarea) { display: none !important; }
+  .people td form { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+  .people select { padding: 4px 6px; }
   @media print {
     body { background: #fff; }
     .site-header .site-nav, .no-print, .demo-bar, .gamebar, .tabs { display: none !important; }
@@ -84,6 +90,7 @@ const STYLE = `
 function layout(title, body, opts = {}) {
   const nav = opts.studio
     ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.demo_until ? '<span class="pill warn">Demo</span>' : opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
+      (opts.studio.role === 'viewer' ? '<span class="pill" title="You can see everything but change nothing">View only</span>' : '') +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
   let top = '';
@@ -96,7 +103,8 @@ function layout(title, body, opts = {}) {
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') + top + body + '</main></div></body></html>';
+    '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') + top +
+    (opts.studio && opts.studio.role === 'viewer' ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
 }
 
 /** The bar on every page of a demo studio. */
@@ -185,7 +193,7 @@ function homePage(d) {
   const p = d.progress || {}, first = games[0];
   const step = (done, text) => '<li class="' + (done ? 'done' : '') + '"><span class="tick" aria-hidden="true">' + (done ? '✓' : '') + '</span><span>' + text + (done ? ' <span class="sr">(done)</span>' : '') + '</span></li>';
   // A brand-new studio first names its game (it starts as "My game") and picks its currency
-  const fresh = !studio.demo_until && games.length === 1 && first.name === 'My game' && !p.revenue && !p.team && !p.sent;
+  const fresh = !studio.demo_until && studio.role !== 'viewer' && games.length === 1 && first.name === 'My game' && !p.revenue && !p.team && !p.sent;
   const welcome = !fresh ? '' : '<section class="panel welcome"><h2>Welcome to Dioba Sync</h2><p class="muted">First, the game whose revenue you share. You can add more games later.</p>' +
     '<form method="post" action="/studio/welcome" class="row">' + hidden(csrf) +
     '<label class="f">Game name<input class="input" name="name" required maxlength="80" placeholder="e.g. Moonlit Harbor" autofocus style="width:16rem;max-width:100%"></label>' +
@@ -196,19 +204,45 @@ function homePage(d) {
     step(p.team, 'Add the people you pay and their deal on the <a href="' + gameUrl(first, '/team') + '">Team</a> page') +
     step(false, 'Check a month on <a href="' + gameUrl(first, '/payouts') + '">Payouts and statements</a> and send the statements') +
     '</ol></section>';
-  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">' + (studio.demo_until ? 'A demo studio with a sample game' : 'Logged in as ' + esc(studio.email)) + '</p>' + notice(d.notice) + start +
+  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">' + (studio.demo_until ? 'A demo studio with a sample game' : 'Logged in as ' + esc(studio.personEmail || studio.email) + (studio.role && studio.role !== 'owner' ? ' (' + (studio.role === 'viewer' ? 'viewer: you can see everything but change nothing' : 'editor') + ')' : '')) + '</p>' + notice(d.notice) + start +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
     '<section class="panel"><h2>Games</h2><div class="wrap"><table><tr><th>Game</th><th class="l">Steam apps</th><th></th></tr>' + gameRows + '</table></div>' +
     (several && games.some((g) => !g.apps) ? '<p class="muted" style="margin-top:var(--s-3)">With several games, give each one its Steam app IDs (on its Revenue page), or every game counts all your Steam sales.</p>' : '') +
     (apps.length ? '<p class="muted" style="margin-top:var(--s-3)">Steam apps seen in your sales: ' + apps.map((a) => esc(appNames[a]) + ' (' + esc(a) + ')').join(', ') + '.</p>' : '') +
     '<form method="post" action="/studio/games/add" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
     '<label class="f">New game<input class="input" name="name" required maxlength="80" placeholder="Game name" style="width:14rem"></label><button class="btn btn-sm" type="submit">Add game</button></form></section></div>' +
-    '<div class="grid" style="margin-top:0"><section class="panel"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
+    '<div class="grid" style="margin-top:0"><section class="panel edit-only"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
     '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form></section>' +
     '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section></div>' +
-    '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
-    '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>',
+    peoplePanel(d) +
+    (studio.role !== 'owner' ? '' : '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
+    '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>'),
   { studio, csrf, games, home: true });
+}
+
+/** Who can log in to the studio. The owner invites editors and viewers, changes their role and removes them. */
+function peoplePanel(d) {
+  const { studio, csrf, people = [], roles = {} } = d;
+  if (studio.demo_until) {
+    return '<section class="panel" style="margin-top:var(--s-6)"><h2>People</h2><p class="muted">With your own account, invite co-founders, a publisher or an accountant here. ' +
+      '<b>Editors</b> can change revenue, teams, deals and statements; <b>viewers</b> see everything but change nothing. Each logs in with their own email, and History shows who changed what.</p></section>';
+  }
+  const owner = studio.role === 'owner';
+  const roleForm = (p) => '<form method="post" action="/studio/people/' + Number(p.id) + '/role">' + hidden(csrf) +
+    '<select name="role" aria-label="Role of ' + esc(p.email) + '">' + ['editor', 'viewer'].map((r) => '<option value="' + r + '"' + (p.role === r ? ' selected' : '') + '>' + roles[r] + '</option>').join('') + '</select>' +
+    '<button class="btn btn-sm" type="submit">Change</button></form>';
+  const rows = people.map((p) => '<tr><td class="l">' + esc(p.email) + (p.id === studio.personId ? ' <span class="muted">(you)</span>' : '') + '</td>' +
+    '<td class="l">' + (owner && p.role !== 'owner' ? roleForm(p) : esc(roles[p.role] || p.role)) + '</td>' +
+    '<td class="l muted">' + (p.last_login ? 'last login ' + esc(String(p.last_login).slice(0, 10)) : 'not logged in yet') + '</td>' +
+    '<td>' + (owner && p.role !== 'owner' ? '<form method="post" action="/studio/people/' + Number(p.id) + '/remove">' + hidden(csrf) + '<button class="btn btn-sm btn-quiet" type="submit">Remove</button></form>' : '') + '</td></tr>').join('');
+  return '<section class="panel" style="margin-top:var(--s-6)"><h2>People</h2>' +
+    '<p class="muted">Who can log in to ' + esc(studio.name) + '. <b>Editors</b> can change revenue, teams, deals and statements. <b>Viewers</b> see everything but change nothing, which suits a publisher or an accountant. Only the owner invites and removes people.</p>' +
+    '<div class="wrap"><table class="people">' + rows + '</table></div>' +
+    (owner && !studio.demo_until ? '<form method="post" action="/studio/people/invite" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
+      '<label class="f">Email<input class="input" type="email" name="email" required maxlength="254" placeholder="name@studio.com" style="width:16rem;max-width:100%"></label>' +
+      '<label class="f">Role<select class="input" name="role"><option value="editor">Editor</option><option value="viewer">Viewer</option></select></label>' +
+      '<button class="btn btn-sm" type="submit">Invite</button></form><p class="muted" style="margin-top:var(--s-2)">They get an email with a login link. Each email address can belong to one studio.</p>' : '') +
+    '</section>';
 }
 
 function keyForm(csrf, serverIp, replacing) {
@@ -252,18 +286,18 @@ function gamePage(d) {
     '<div class="row" style="margin-top:var(--s-3)"><label class="f">Steam app IDs of this game (empty = all)<input class="input" name="apps" value="' + esc(s.apps) + '" placeholder="e.g. 480, 481" style="width:16rem;max-width:100%"></label></div>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Save settings</button></p>';
   const settingsPanel = steam
-    ? '<section class="panel"><h2>Steam settings</h2><form method="post" action="' + gameUrl(game, '/settings') + '">' + hidden(csrf) + steamFields + '</form></section>'
+    ? '<section class="panel edit-only"><h2>Steam settings</h2><form method="post" action="' + gameUrl(game, '/settings') + '">' + hidden(csrf) + steamFields + '</form></section>'
     : '';
 
   // Typing a month's revenue by hand: for studios without Steam, or for a month a report doesn't cover
-  const addMonth = '<section class="panel"><h2>Add a month by hand</h2><p class="muted">What this game brought in for the month, after every store\'s cut: the amount that reached your bank.</p>' +
+  const addMonth = '<section class="panel edit-only"><h2>Add a month by hand</h2><p class="muted">What this game brought in for the month, after every store\'s cut: the amount that reached your bank.</p>' +
     '<form method="post" action="' + gameUrl(game, '/revenue/add') + '" class="row">' + hidden(csrf) +
     '<label class="f">Month<input class="input" type="month" name="month" value="' + esc(thisMonth) + '" max="' + esc(thisMonth) + '" required pattern="\\d{4}-\\d{2}" placeholder="2026-08" style="width:10rem"></label>' +
     '<label class="f">Amount received (' + esc(cur) + ')<input class="input" name="amount" inputmode="decimal" required placeholder="0.00" style="width:9rem"></label>' +
     '<button class="btn btn-primary btn-sm" type="submit">Add month</button></form>' +
     '<p class="muted" style="margin:var(--s-3) 0 0">Months in between are filled in as 0, and you can change any month in the table below.</p></section>';
 
-  const importPanel = '<section class="panel"><h2>Import a sales report</h2><p class="muted">A CSV file from Steam, itch.io, Epic, a console store or a publisher. You pick the date and amount columns next, and see the monthly totals before anything is saved.</p>' +
+  const importPanel = '<section class="panel edit-only"><h2>Import a sales report</h2><p class="muted">A CSV file from Steam, itch.io, Epic, a console store or a publisher. You pick the date and amount columns next, and see the monthly totals before anything is saved.</p>' +
     '<form method="post" action="' + gameUrl(game, '/import') + '" enctype="multipart/form-data">' + hidden(csrf) +
     '<div class="row"><label class="f">Store<input class="input" name="store" required maxlength="40" placeholder="e.g. itch.io" style="width:10rem"></label>' +
     '<label class="f">CSV file (up to 5 MB)<input class="input" type="file" name="file" accept=".csv,.tsv,.txt,text/csv" required style="max-width:100%"></label></div>' +
@@ -282,7 +316,7 @@ function gamePage(d) {
     (revenue.length ? '<div class="wrap"><table>' + head + revRows + '</table></div>'
       : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam on the <a href="/studio/">Studio</a> page') + '.</p>') +
     '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="' + gameUrl(game, '/team') + '">Team</a> page; their payouts follow from this revenue.</p>' +
-    '<section class="panel" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
+    '<section class="panel edit-only" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
     '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem;max-width:100%"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
     (steam ? '' : '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Steam settings (for when you connect Steam)</summary><form method="post" action="' + gameUrl(game, '/settings') + '" style="margin-top:var(--s-3)">' + hidden(csrf) + steamFields + '</form></details>') +
     (games.length > 1 ? '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Delete this game</summary><form method="post" action="' + gameUrl(game, '/delete') + '" class="row" style="margin-top:var(--s-3)">' + hidden(csrf) +

@@ -50,15 +50,17 @@ function teamPage(d) {
   }).join('');
 
   return layout('Team', '<h1 class="h1">Team</h1><p class="muted">The people you pay from this game\'s revenue, and the deal they have.</p>' + notice(d.notice) +
+    (studio.role === 'viewer' ? '<section class="panel" style="margin:var(--s-5) 0"><h2>The deal</h2><p>' + (s.advance_cents ? 'Revenue first pays back ' + money(s.advance_cents, cur) +
+      (s.recoup_flat ? ', plus the one-time flat fees' : '') + '. Shares of "revenue after recoupment" start once it\'s repaid.' : 'Nothing to recoup first: every share starts from the first ' + esc(cur) + '.') + '</p></section>' :
     '<section class="panel" style="margin:var(--s-5) 0"><h2>The deal</h2><form method="post" action="' + G('/deal') + '">' + hidden(csrf) +
     '<div class="row"><label class="f">Amount to recoup first (' + esc(cur) + ')<input class="input" name="advance" inputmode="decimal" value="' + amountInput(s.advance_cents) + '" placeholder="0.00" style="width:10rem"></label>' +
     '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" name="recoup_flat" value="1"' + (s.recoup_flat ? ' checked' : '') + '> Recoup one-time flat fees too</label>' +
     '<button class="btn btn-sm" type="submit">Save</button></div>' +
-    '<p class="muted" style="margin:var(--s-3) 0 0">Revenue first pays back this amount (e.g. your own investment or an advance). People whose share is of "revenue after recoupment" get paid only once it\'s repaid.</p></form></section>' +
+    '<p class="muted" style="margin:var(--s-3) 0 0">Revenue first pays back this amount (e.g. your own investment or an advance). People whose share is of "revenue after recoupment" get paid only once it\'s repaid.</p></form></section>') +
     '<h2>People <span class="muted" style="font-weight:400">· shares add up to ' + pct(total) + '</span></h2>' +
     (total > 100 + 1e-9 ? '<p class="notice err">The shares add up to more than 100%. Check them before you send statements.</p>' : '') +
     (people || '<p class="panel muted">No one yet. Add the first person below.</p>') +
-    '<section class="panel" style="margin-top:var(--s-5)"><h2>Add a person</h2><form method="post" action="' + G('/team/add') + '">' + hidden(csrf) + memberFields(null, cur) +
+    '<section class="panel edit-only" style="margin-top:var(--s-5)"><h2>Add a person</h2><form method="post" action="' + G('/team/add') + '">' + hidden(csrf) + memberFields(null, cur) +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary btn-sm" type="submit">Add person</button></p></form></section>',
   { studio, csrf, games: d.games, game, tab: 'team' });
 }
@@ -124,7 +126,7 @@ function monthPage(d) {
   }).join('');
 
   const sendBox = toSend.length
-    ? '<section class="panel" style="margin-top:var(--s-5)"><h2>Send statements</h2>' +
+    ? '<section class="panel edit-only" style="margin-top:var(--s-5)"><h2>Send statements</h2>' +
       '<p>Each person below gets an email with their amount for ' + monthLabel(v.month) + ' and their private link. ' + (studio.demo_until ? 'In the demo nothing is emailed.' : 'Replies go to ' + esc(studio.email) + '.') + '</p>' +
       '<ul class="steps">' + toSend.map((p) => '<li>' + esc(p.member.name) + ', ' + esc(p.member.email) + ': <b>' + money(p.statement.total, cur) + '</b>' + (p.changed ? ' (corrected)' : '') + '</li>').join('') + '</ul>' +
       '<form method="post" action="' + G('/payouts/' + v.month + '/send') + '">' + hidden(csrf) +

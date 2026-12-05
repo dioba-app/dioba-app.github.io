@@ -34,6 +34,7 @@ const history = require('./lib/history');
 const emails = require('./lib/emails');
 const admin = require('./lib/admin');
 const demo = require('./lib/demo');
+const people = require('./lib/people');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -99,7 +100,13 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   };
   const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
-  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_test, demo_until FROM studios WHERE id = ?').get(sess.studioId);
+  /** The logged-in studio, with who is logged in: personId, personEmail and role (owner, editor or viewer). */
+  const studioOf = (sess) => {
+    const st = db.prepare('SELECT id, name, email, is_test, demo_until FROM studios WHERE id = ?').get(sess.studioId);
+    if (!st) return st;
+    const me = db.prepare('SELECT id, email, role FROM studio_people WHERE id = ? AND studio_id = ?').get(sess.personId, st.id) || { id: null, email: st.email, role: 'viewer' };
+    return Object.assign({}, st, { personId: me.id, personEmail: me.email, role: me.role });
+  };
   const notFound = (res, sess) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
 
   function startSync(studioId) {
@@ -122,7 +129,8 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       state: db.prepare('SELECT * FROM sync_state WHERE studio_id = ?').get(studio.id),
       lastRun: db.prepare('SELECT * FROM sync_runs WHERE studio_id = ? ORDER BY id DESC LIMIT 1').get(studio.id),
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
-      games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id)
+      games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id),
+      people: people.list(db, studio.id), roles: people.ROLES
     }));
   }
 
@@ -270,7 +278,8 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game), steam: usesSteam(studio.id) })));
         if (rest === '/team') {
           const members = team.list(db, game.id), links = {};
-          for (const m of members) if (m.link_enc) links[m.id] = config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m);
+          // Private links work without a login, so viewers don't get them
+          if (studio.role !== 'viewer') for (const m of members) if (m.link_enc) links[m.id] = config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m);
           return html(res, 200, pp.teamPage(Object.assign(common, { members, settings: revenue.settings(db, game), links })));
         }
         if (rest === '/payouts') return html(res, 200, pp.payoutsPage(Object.assign(common, { calc: payouts.calc(db, game), sent: payouts.sentFor(db, game) })));
@@ -336,12 +345,37 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (!sess) return redirect(res, '/studio/login');
       if (String(f.csrf || '') !== sess.csrf) return html(res, 403, pages.messagePage('Form expired', 'Reload the page and try again.', ['Back', '/studio/']));
       const studio = studioOf(sess);
-      const who = studio.email;
+      const who = studio.personEmail;      // History records the person who made each change
       const log_ = (gameId, what, detail) => history.add(db, studio.id, gameId, who, what, detail);
 
       if (p === '/studio/logout') {
         auth.logout(db, cookies(req)[COOKIE]);
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
+      }
+      // Roles: viewers change nothing; only the owner manages people and deletes the studio
+      if (!people.can(studio.role, 'change')) return flash(res, 'You can see everything in ' + studio.name + ', but only its editors and owner can change things.', true);
+      if ((p === '/studio/delete' || p.startsWith('/studio/people/')) && !people.can(studio.role, 'manage')) {
+        return flash(res, 'Only the owner of ' + studio.name + ' can do that.', true);
+      }
+      if (p === '/studio/people/invite') {
+        if (studio.demo_until) return flash(res, 'The demo can\'t invite people. With your own account, you can invite editors and viewers here.', true);
+        let person;
+        try { person = people.invite(db, studio.id, f, studio.personEmail); } catch (e) { return flash(res, e.message, true); }
+        log_(null, 'Person invited: ' + person.email, people.ROLES[person.role]);
+        const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, studio.id, admin.INVITE_HOURS * 60, Date.now(), person.id);
+        try {
+          await send(Object.assign({ to: person.email, replyTo: studio.personEmail }, emails.memberInvite({ studio, by: studio.personEmail, role: person.role, link, hours: admin.INVITE_HOURS })));
+        } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'Added ' + person.email + ', but the invite email failed. They can log in at dioba.app/studio/login with that address.', true); }
+        return flash(res, 'Invited ' + person.email + ' as ' + people.ROLES[person.role].toLowerCase() + '. They got an email with a login link.');
+      }
+      const pe = p.match(/^\/studio\/people\/(\d+)\/(role|remove)$/);
+      if (pe) {
+        let r;
+        try { r = pe[2] === 'role' ? people.setRole(db, studio.id, pe[1], String(f.role || '')) : people.remove(db, studio.id, pe[1]); }
+        catch (e) { return flash(res, e.message, true); }
+        if (pe[2] === 'role') { log_(null, 'Role changed: ' + r.email, people.ROLES[r.role]); return flash(res, r.email + ' is now ' + people.ROLES[r.role].toLowerCase() + '.'); }
+        log_(null, 'Person removed: ' + r.email, 'logged out, and their login links stopped working');
+        return flash(res, 'Removed ' + r.email + '. They were logged out.');
       }
       if (studio.demo_until && (p === '/studio/steam/key' || p === '/studio/sync')) {
         return flash(res, 'The demo can\'t connect to Steam. With your own account, Dioba imports your Steam sales every day.', true);

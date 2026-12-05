@@ -13,18 +13,23 @@ const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const token = () => crypto.randomBytes(32).toString('base64url');
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Creates a one-time login link token for a studio's email. Returns null for unknown emails. */
+/** Creates a one-time login link token for a person's email (any person of any studio). Returns null for unknown emails. */
 function requestLogin(db, email, nowMs = Date.now()) {
-  const st = db.prepare('SELECT id FROM studios WHERE email = ?').get(String(email || '').trim().toLowerCase());
-  if (!st) return null;
-  return { token: linkFor(db, st.id, LINK_MINUTES, nowMs), studioId: st.id };
+  const p = db.prepare('SELECT id, studio_id FROM studio_people WHERE email = ?').get(String(email || '').trim().toLowerCase());
+  if (!p) return null;
+  return { token: linkFor(db, p.studio_id, LINK_MINUTES, nowMs, p.id), studioId: p.studio_id };
 }
 
-/** A one-time login token for a studio, valid for the given minutes (an admin's invite or test link lasts longer). */
-function linkFor(db, studioId, minutes = LINK_MINUTES, nowMs = Date.now()) {
+const ownerId = (db, studioId) => (db.prepare("SELECT id FROM studio_people WHERE studio_id = ? AND role = 'owner' ORDER BY id LIMIT 1").get(studioId) || {}).id || null;
+
+/**
+ * A one-time login token for one person of a studio (the owner unless personId is given), valid for the given minutes
+ * (an invite or an admin's test link lasts longer).
+ */
+function linkFor(db, studioId, minutes = LINK_MINUTES, nowMs = Date.now(), personId = ownerId(db, studioId)) {
   db.prepare('DELETE FROM login_tokens WHERE expires_at < ?').run(iso(nowMs));
   const t = token();
-  db.prepare('INSERT INTO login_tokens (token_hash, studio_id, expires_at) VALUES (?, ?, ?)').run(hash(t), studioId, iso(nowMs + minutes * 60000));
+  db.prepare('INSERT INTO login_tokens (token_hash, studio_id, person_id, expires_at) VALUES (?, ?, ?, ?)').run(hash(t), studioId, personId, iso(nowMs + minutes * 60000));
   return t;
 }
 
@@ -36,8 +41,8 @@ function consumeLogin(db, t, nowMs = Date.now()) {
   if (!used.changes) return null;
   const cookie = token();
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(iso(nowMs));
-  db.prepare('INSERT INTO sessions (session_hash, studio_id, csrf, created_at, expires_at, seen_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(hash(cookie), row.studio_id, token(), iso(nowMs), iso(nowMs + SESSION_DAYS * 86400000), iso(nowMs));
+  db.prepare('INSERT INTO sessions (session_hash, studio_id, person_id, csrf, created_at, expires_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(hash(cookie), row.studio_id, row.person_id || ownerId(db, row.studio_id), token(), iso(nowMs), iso(nowMs + SESSION_DAYS * 86400000), iso(nowMs));
   return { cookie, studioId: row.studio_id };
 }
 
@@ -45,15 +50,17 @@ function consumeLogin(db, t, nowMs = Date.now()) {
 function session(db, cookie, nowMs = Date.now()) {
   if (!cookie) return null;
   const h = hash(cookie);
-  const s = db.prepare('SELECT studio_id, csrf, created_at, expires_at, seen_at FROM sessions WHERE session_hash = ?').get(h);
+  const s = db.prepare(`SELECT s.studio_id, s.csrf, s.created_at, s.expires_at, s.seen_at, s.person_id, p.id AS pid FROM sessions s
+    LEFT JOIN studio_people p ON p.id = s.person_id AND p.studio_id = s.studio_id WHERE s.session_hash = ?`).get(h);
   if (!s) return null;
   const last = Date.parse(s.seen_at || s.created_at);
-  if (s.expires_at < iso(nowMs) || last < nowMs - IDLE_DAYS * 86400000) {
+  // A session of someone who was removed from the studio ends at once (never falls back to another person)
+  if (s.expires_at < iso(nowMs) || last < nowMs - IDLE_DAYS * 86400000 || (s.person_id != null && s.pid == null)) {
     db.prepare('DELETE FROM sessions WHERE session_hash = ?').run(h);
     return null;
   }
   if (last < nowMs - 3600000) db.prepare('UPDATE sessions SET seen_at = ? WHERE session_hash = ?').run(iso(nowMs), h);
-  return { studioId: s.studio_id, csrf: s.csrf };
+  return { studioId: s.studio_id, csrf: s.csrf, personId: s.person_id || ownerId(db, s.studio_id) };
 }
 
 function logout(db, cookie) {
