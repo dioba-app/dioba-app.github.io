@@ -21,7 +21,8 @@ const db = open(path.join(tmp, 'b.db'));
 const SECRET = 'pdl_ntfset_' + 'x'.repeat(26);
 const pcfg = { sandbox: true, apiBase: 'https://sandbox-api.paddle.com', apiKey: 'pdl_sdbx_apikey_test', clientToken: 'test_' + 'a'.repeat(27),
   webhookSecret: SECRET, required: false, foundingDiscount: 'dsc_founding', prices: { 'indie:monthly': 'pri_indie_m', 'indie:yearly': 'pri_indie_y',
-    'studio:monthly': 'pri_studio_m', 'studio:yearly': 'pri_studio_y', 'publisher:monthly': 'pri_pub_m', 'publisher:yearly': 'pri_pub_y' } };
+    'studio:monthly': 'pri_studio_m', 'studio:yearly': 'pri_studio_y', 'publisher:monthly': 'pri_pub_m', 'publisher:yearly': 'pri_pub_y' },
+  extras: { 'game:monthly': 'pri_xg_m', 'game:yearly': 'pri_xg_y', 'login:monthly': 'pri_xl_m', 'login:yearly': 'pri_xl_y' } };
 
 // The fake Paddle API
 const calls = [];
@@ -37,7 +38,7 @@ async function fakePaddle(url, o = {}) {
   if (pm && subs[pm[1]] && o.method === 'PATCH') return ok({ currency_code: 'EUR', update_summary: { result: { action: 'charge', amount: '35000', currency_code: 'EUR' } },
     next_transaction: { billing_period: { starts_at: '2027-01-06T10:00:00Z' }, details: { totals: { grand_total: '39000', currency_code: 'EUR' } } } });
   const sm = u.pathname.match(/^\/subscriptions\/(sub_\w+)$/);
-  if (sm && subs[sm[1]] && o.method === 'PATCH') { subs[sm[1]] = Object.assign({}, subs[sm[1]], { items: [{ price: { id: body.items[0].price_id } }] }); return ok(subs[sm[1]]); }
+  if (sm && subs[sm[1]] && o.method === 'PATCH') { subs[sm[1]] = Object.assign({}, subs[sm[1]], { items: body.items.map((i) => ({ price: { id: i.price_id }, quantity: i.quantity })) }); return ok(subs[sm[1]]); }
   if (sm && subs[sm[1]]) return ok(subs[sm[1]]);
   if (/^\/customers\/ctm_\w+\/portal-sessions$/.test(u.pathname)) return ok({ urls: { general: { overview: 'https://sandbox-customer-portal.paddle.com/cpl_123' } } });
   return { ok: false, status: 404, json: async () => ({ error: { detail: 'not found' } }) };
@@ -218,7 +219,7 @@ test('an Indie plan allows 3 games and 3 logins; more is refused, nothing is rem
     assert.doesNotMatch(msg(r), /includes/, name);
   }
   r = await req('POST', '/studio/games/add', { cookie: d.cookie, form: { csrf: d.csrf, name: 'Fourth game' } });
-  assert.match(msg(r), /The Indie plan includes 3 games\. The Studio plan allows more/);
+  assert.match(msg(r), /The Indie plan includes 3 games\. Add an extra game for €5 a month under Plan in Settings, or change to the Studio plan\./);
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM games WHERE studio_id = ?').get(D).n, 3);
   for (const email of ['two@small.games', 'three@small.games']) {
     r = await req('POST', '/studio/people/invite', { cookie: d.cookie, form: { csrf: d.csrf, email, role: 'editor' } });
@@ -259,6 +260,37 @@ test('changing plan first shows Paddle\'s preview and changes nothing; after con
   const ed = db.prepare("SELECT id FROM studio_people WHERE email = 'two@small.games'").get().id;
   const e = await login(D, ed);
   assert.match(msg(await req('POST', '/studio/billing/change', { cookie: e.cookie, form: { csrf: e.csrf, choice: 'publisher:monthly' } })), /Only the owner/);
+});
+
+test('extras: an Indie or Studio owner adds games and logins after seeing the price; they raise the limits and follow plan changes', async () => {
+  const D = db.prepare("SELECT id FROM studios WHERE email = 'hi@small.games'").get().id;
+  const d = await login(D);
+  let h = (await req('GET', '/studio/settings', { cookie: d.cookie })).body;
+  assert.match(h, /<h3[^>]*>Extras<\/h3>/); assert.match(h, /€50 a year per extra game, €30 a year per extra login/);   // Studio, paid yearly
+  const before = calls.filter((c) => c.method === 'PATCH').length;
+  let r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly', extra_games: '2', extra_logins: '1' } });
+  assert.strictEqual(r.status, 200);
+  assert.match(r.body, /Change your extras/); assert.match(r.body, /Extra games: 0 → <b>2<\/b> \(€50 a year each\)/); assert.match(r.body, /Extra logins: 0 → <b>1<\/b>/);
+  assert.match(r.body, /name="extra_games" value="2"/);
+  const prev = calls.filter((c) => c.method === 'PATCH').slice(before);
+  assert.deepStrictEqual(prev.map((c) => c.path), ['/subscriptions/sub_small/preview']);
+  assert.deepStrictEqual(prev[0].body.items, [{ price_id: 'pri_studio_y', quantity: 1 }, { price_id: 'pri_xg_y', quantity: 2 }, { price_id: 'pri_xl_y', quantity: 1 }]);
+  r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly', extra_games: '2', extra_logins: '1', confirm: '1' } });
+  assert.match(msg(r), /Extras saved: 2 extra games, 1 extra login\./);
+  assert.deepStrictEqual({ ...db.prepare('SELECT extra_games, extra_logins FROM subscriptions WHERE studio_id = ?').get(D) }, { extra_games: 2, extra_logins: 1 });
+  h = (await req('GET', '/studio/settings', { cookie: d.cookie })).body;
+  assert.match(h, /of 12 games and \d+ of 11 logins/);
+  for (const [g, re] of [['50', /between 0 and 20/], ['1.5', /between 0 and 20/], ['2', /already this studio's extras/]]) {
+    assert.match(msg(await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly', extra_games: g, extra_logins: '1' } })), re, g);
+  }
+  // Changing plan keeps the extras (in the new billing period), and Publisher drops them
+  r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'indie:monthly' } });
+  assert.match(r.body, /Your extras come with you: 2 extra game\(s\) and 1 extra login\(s\)/);
+  assert.deepStrictEqual(calls.filter((c) => c.method === 'PATCH').pop().body.items, [{ price_id: 'pri_indie_m', quantity: 1 }, { price_id: 'pri_xg_m', quantity: 2 }, { price_id: 'pri_xl_m', quantity: 1 }]);
+  r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'publisher:monthly' } });
+  assert.match(r.body, /unlimited games and logins, so your extras end/);
+  assert.deepStrictEqual(calls.filter((c) => c.method === 'PATCH').pop().body.items, [{ price_id: 'pri_pub_m', quantity: 1 }]);
+  assert.match(msg(await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'publisher:monthly', extra_games: '1' } })), /no extras/);
 });
 
 test('once plans are required, a studio without one is read-only, but its owner can still choose a plan', async () => {

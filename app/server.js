@@ -425,13 +425,23 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         try {
           if (p === '/studio/billing/portal') return html(res, 200, pages.openBillingPage(await paddle.portalUrl(db, pay, payFetch, studio), { studio, csrf: sess.csrf }));
           const choice = String(f.choice || '');
+          // Extras: sent by the Extras box (and carried through the confirm page); a plain plan change keeps them
+          const extras = f.extra_games !== undefined || f.extra_logins !== undefined
+            ? { games: Number(String(f.extra_games || '0').trim() || 0), logins: Number(String(f.extra_logins || '0').trim() || 0) } : null;
           if (p === '/studio/billing/change' && f.confirm !== '1') {         // first: what it costs, from Paddle; nothing changes yet
-            const preview = await paddle.previewChange(db, pay, payFetch, studio, choice);
-            return html(res, 200, pages.planChangePage({ studio, csrf: sess.csrf, choice, plans: paddle.PLANS, preview }));
+            const preview = await paddle.previewChange(db, pay, payFetch, studio, choice, extras);
+            return html(res, 200, pages.planChangePage({ studio, csrf: sess.csrf, choice, plans: paddle.PLANS, extrasInfo: paddle.EXTRAS, preview, sendExtras: !!extras }));
           }
           if (p === '/studio/billing/change') {
-            const name = await paddle.changePlan(db, pay, payFetch, studio, choice);
-            log_(null, 'Plan changed', name + ', ' + choice.split(':')[1]);
+            const before = paddle.status(db, pay, studio).sub;
+            const name = await paddle.changePlan(db, pay, payFetch, studio, choice, extras);
+            const after = paddle.status(db, pay, studio).sub;
+            const xs = (s) => (s.extra_games || 0) + ' extra game' + ((s.extra_games || 0) === 1 ? '' : 's') + ', ' + (s.extra_logins || 0) + ' extra login' + ((s.extra_logins || 0) === 1 ? '' : 's');
+            if (before.plan + ':' + before.billing_period === choice) {
+              log_(null, 'Extras changed', xs(before) + ' → ' + xs(after));
+              return flash(res, 'Extras saved: ' + xs(after) + '. Paddle charges or credits the difference and emails you the invoice.', false, '/studio/settings');
+            }
+            log_(null, 'Plan changed', name + ', ' + choice.split(':')[1] + (after.extra_games || after.extra_logins ? ', ' + xs(after) : ''));
             return flash(res, 'Changed to the ' + name + ' plan. Paddle charges or credits the difference and emails you the invoice.', false, '/studio/settings');
           }
           const url = await paddle.startCheckout(db, pay, payFetch, studio, choice, config.baseUrl);

@@ -16,7 +16,7 @@ Dioba is made by an independent developer in Croatia. The name is the Croatian w
 
 - The calculator and the Google Sheet are free.
 - Dioba Sync is free during the beta. Founding studios: the first 10 studios to choose a plan get 50% off it for life.
-- After the beta: Indie €19 a month (up to 3 games, 3 logins), Studio €39 a month (up to 10 games, 10 logins), Publisher €99 a month (unlimited games and logins, priority support). Yearly billing gets two months free. Paddle handles payments, VAT and invoices.
+- After the beta: Indie €19 a month (up to 3 games, 3 logins), Studio €39 a month (up to 10 games, 10 logins; on Indie and Studio, +1 game €5 a month and +1 login €3 a month), Publisher €99 a month (unlimited games and logins, priority support). Yearly billing gets two months free. Paddle handles payments, VAT and invoices.
 
 ## Key terms
 

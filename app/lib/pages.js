@@ -306,7 +306,7 @@ function cash(cents, currency) {
 }
 
 /** Confirming a plan change: what Paddle charges or credits now, and the next payment. Nothing changes until the owner confirms. */
-function planChangePage({ studio, csrf, choice, plans, preview: pv }) {
+function planChangePage({ studio, csrf, choice, plans, extrasInfo, preview: pv, sendExtras }) {
   const label = (k) => { const [pl, pe] = String(k || '').split(':'); return plans[pl] ? plans[pl].name + ', ' + plans[pl].prices[pe] : 'your current plan'; };
   const period = choice.split(':')[1] === 'yearly' ? 'year' : 'month';
   const charge = pv.now.action === 'charge' && pv.now.amount > 0;
@@ -314,13 +314,22 @@ function planChangePage({ studio, csrf, choice, plans, preview: pv }) {
     : charge ? '<p>Paddle charges <b>' + esc(cash(pv.now.amount, pv.now.currency)) + '</b> now, to the card or account you pay with. That\'s the difference for the rest of your current period.</p>'
       : '<p>Paddle credits <b>' + esc(cash(pv.now.amount, pv.now.currency)) + '</b> to your Paddle account for the rest of your current period. It\'s taken off your next payments.</p>';
   const next = pv.next ? '<p>After that: <b>' + esc(cash(pv.next.amount, pv.next.currency)) + '</b> on ' + esc(when(pv.next.date)) + ', then every ' + period + '.</p>' : '';
-  return layout('Change plan', '<div style="max-width:36rem"><h1 class="h1">Change to the ' + esc(pv.name) + ' plan</h1>' +
-    '<p class="lead">From <b>' + esc(label(pv.current)) + '</b> to <b>' + esc(label(choice)) + '</b>.</p>' + now + next +
+  // Extras: what changes, each with its price; or what happens to them on a plan change
+  const x = pv.extras || { before: { games: 0, logins: 0 }, after: { games: 0, logins: 0 } };
+  const xp = (kind) => extrasInfo ? extrasInfo[kind][pv.founding ? 'founding' : 'prices'][choice.split(':')[1]] : '';
+  const xLine = (kind, b, a) => '<li>Extra ' + kind + 's: ' + b + ' → <b>' + a + '</b>' + (a ? ' (' + esc(xp(kind)) + ' each)' : '') + '</li>';
+  const extrasNote = pv.same ? '<ul class="steps">' + xLine('game', x.before.games, x.after.games) + xLine('login', x.before.logins, x.after.logins) + '</ul>'
+    : (x.before.games || x.before.logins) ? (pv.extrasOnPlan ? '<p>Your extras come with you: ' + x.after.games + ' extra game(s) and ' + x.after.logins + ' extra login(s).</p>'
+      : '<p>The ' + esc(pv.name) + ' plan has unlimited games and logins, so your extras end.</p>') : '';
+  return layout(pv.same ? 'Change extras' : 'Change plan', '<div style="max-width:36rem"><h1 class="h1">' + (pv.same ? 'Change your extras' : 'Change to the ' + esc(pv.name) + ' plan') + '</h1>' +
+    (pv.same ? '<p class="lead">On your <b>' + esc(label(choice)) + '</b> plan.</p>' : '<p class="lead">From <b>' + esc(label(pv.current)) + '</b> to <b>' + esc(label(choice)) + '</b>.</p>') +
+    extrasNote + now + next +
     '<p class="muted">These amounts come from Paddle and include any tax. Paddle emails you the invoice. A smaller plan never removes anything; it only stops you adding more.</p>' +
     '<form method="post" action="/studio/billing/change" class="keep" style="margin-top:var(--s-5)">' + hidden(csrf) +
     '<input type="hidden" name="choice" value="' + esc(choice) + '"><input type="hidden" name="confirm" value="1">' +
+    (sendExtras ? '<input type="hidden" name="extra_games" value="' + x.after.games + '"><input type="hidden" name="extra_logins" value="' + x.after.logins + '">' : '') +
     '<button class="btn btn-primary" type="submit">' + (charge ? 'Confirm and pay ' + esc(cash(pv.now.amount, pv.now.currency)) : 'Confirm the change') + '</button>' +
-    ' <a class="text-link" href="/studio/settings#plan" style="margin-left:var(--s-3)">Keep my plan</a></form></div>', { studio, csrf, settings: true });
+    ' <a class="text-link" href="/studio/settings#plan" style="margin-left:var(--s-3)">' + (pv.same ? 'Keep my extras' : 'Keep my plan') + '</a></form></div>', { studio, csrf, settings: true });
 }
 
 /** Manage billing: forwards to Paddle's customer portal. (A form may only lead to dioba.app, so the form comes here and this page moves on.) */
@@ -366,6 +375,13 @@ function planPanel(d) {
       : b.sub.status === 'paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill ok">Active</span>') + '</p>' +
       (b.sub.scheduled_change && /^cancel/.test(b.sub.scheduled_change) ? '<p class="muted">Cancelled: it ends on ' + day(b.sub.scheduled_change.split(' ')[1]) + '.</p>'
         : b.sub.period_ends_at ? '<p class="muted">Renews on ' + day(b.sub.period_ends_at) + '.</p>' : '') + uses +
+      // Extras: one more game or login without changing plan (Indie and Studio)
+      (owner && b.extrasReady ? '<h3 style="margin-top:var(--s-5)">Extras</h3><p class="muted">One more game or login without changing plan: ' + esc(b.extraPrices.game) + ' per extra game, ' +
+        esc(b.extraPrices.login) + ' per extra login. You see the price before anything changes.</p>' +
+        '<form method="post" action="/studio/billing/change" class="keep row" style="margin-bottom:var(--s-4)">' + hidden(csrf) + '<input type="hidden" name="choice" value="' + esc(current) + '">' +
+        '<label class="f">Extra games<input class="input" type="number" name="extra_games" min="0" max="20" step="1" value="' + (b.sub.extra_games || 0) + '" style="width:6rem"></label>' +
+        '<label class="f">Extra logins<input class="input" type="number" name="extra_logins" min="0" max="20" step="1" value="' + (b.sub.extra_logins || 0) + '" style="width:6rem"></label>' +
+        '<button class="btn btn-sm" type="submit">See the price</button></form>' : '') +
       (owner ? '<form method="post" action="/studio/billing/portal" class="keep">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Manage billing</button></form><p class="muted" style="margin-top:var(--s-2)">Invoices, payment method and cancelling, on Paddle.</p>' : '') +
       (cards ? '<h3 style="margin-top:var(--s-5)">Change plan</h3><p class="muted">Pick a plan to see what it costs now and later. Nothing changes until you confirm.</p><div class="plans">' + cards + '</div>' : '');
   } else {

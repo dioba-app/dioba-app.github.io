@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (     -- a studio's paid plan, as Paddl
   plan TEXT,                                 -- indie, studio or publisher
   billing_period TEXT,                       -- monthly or yearly
   founding INTEGER NOT NULL DEFAULT 0,       -- 1 = one of the first 10 studios: 50% off for as long as it keeps a plan
+  extra_games INTEGER NOT NULL DEFAULT 0,    -- extras bought on top of the plan (Indie and Studio)
+  extra_logins INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,                      -- active, trialing, past_due, paused, canceled
   period_ends_at TEXT,
   scheduled_change TEXT,                     -- e.g. "cancel 2027-12-01T00:00:00Z"
@@ -231,6 +233,9 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 12: extra games and logins on top of a plan
+  if (!columns(db, 'subscriptions').includes('extra_games')) db.exec('ALTER TABLE subscriptions ADD COLUMN extra_games INTEGER NOT NULL DEFAULT 0');
+  if (!columns(db, 'subscriptions').includes('extra_logins')) db.exec('ALTER TABLE subscriptions ADD COLUMN extra_logins INTEGER NOT NULL DEFAULT 0');
   // Release 11: founding is a 50% discount on any plan, not a plan of its own
   if (!columns(db, 'subscriptions').includes('founding')) db.exec('ALTER TABLE subscriptions ADD COLUMN founding INTEGER NOT NULL DEFAULT 0');
   // Release 10: people who join a game later

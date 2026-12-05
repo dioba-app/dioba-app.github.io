@@ -6,6 +6,9 @@
  *   studio     €39 a month or €390 a year: up to 10 games, 10 logins
  *   publisher  €99 a month or €990 a year: unlimited games and logins (a safety ceiling of 100 and 50), priority support
  *
+ * Extras (Indie and Studio only): one more game for €5 a month or €50 a year, one more login for €3 a month or €30 a year,
+ * as extra items on the same Paddle subscription (same billing period as the plan), so they renew and end with it.
+ *
  * Founding studios: the first FOUNDING_SPOTS studios to choose a plan get 50% off it for as long as they keep one
  * (PADDLE_DISCOUNT_FOUNDING, a recurring Paddle discount added to their first checkout).
  *
@@ -23,11 +26,17 @@
 const crypto = require('node:crypto');
 
 const PLANS = {
-  indie: { name: 'Indie', games: 3, logins: 3, prices: { monthly: '€19 a month', yearly: '€190 a year' }, founding: { monthly: '€9.50 a month', yearly: '€95 a year' }, note: 'Up to 3 games, 3 logins' },
-  studio: { name: 'Studio', games: 10, logins: 10, prices: { monthly: '€39 a month', yearly: '€390 a year' }, founding: { monthly: '€19.50 a month', yearly: '€195 a year' }, note: 'Up to 10 games, 10 logins' },
+  indie: { name: 'Indie', games: 3, logins: 3, extras: true, prices: { monthly: '€19 a month', yearly: '€190 a year' }, founding: { monthly: '€9.50 a month', yearly: '€95 a year' }, note: 'Up to 3 games, 3 logins' },
+  studio: { name: 'Studio', games: 10, logins: 10, extras: true, prices: { monthly: '€39 a month', yearly: '€390 a year' }, founding: { monthly: '€19.50 a month', yearly: '€195 a year' }, note: 'Up to 10 games, 10 logins' },
   publisher: { name: 'Publisher', games: 100, logins: 50, prices: { monthly: '€99 a month', yearly: '€990 a year' }, founding: { monthly: '€49.50 a month', yearly: '€495 a year' }, note: 'Unlimited games and logins, priority support' }
 };
 // Founding studios: the first 10 to choose a plan get 50% off it (a recurring Paddle discount) for as long as they keep one
+const EXTRAS = {
+  game: { name: 'extra game', prices: { monthly: '€5 a month', yearly: '€50 a year' }, founding: { monthly: '€2.50 a month', yearly: '€25 a year' } },
+  login: { name: 'extra login', prices: { monthly: '€3 a month', yearly: '€30 a year' }, founding: { monthly: '€1.50 a month', yearly: '€15 a year' } }
+};
+const MAX_EXTRA = 20;
+const extraPrice = (kind, period, founding) => EXTRAS[kind][founding ? 'founding' : 'prices'][period] || '';
 const FREE_LIMITS = { games: 20, logins: 10 };          // beta studios (and demos): the limits from before plans
 const FOUNDING_SPOTS = 10;
 const LIVE = ['active', 'trialing', 'past_due'];       // statuses that keep a studio working (past_due: Paddle is retrying)
@@ -51,6 +60,11 @@ function config(env = process.env) {
       'studio:yearly': env.PADDLE_PRICE_STUDIO_YEARLY || '',
       'publisher:monthly': env.PADDLE_PRICE_PUBLISHER_MONTHLY || '',
       'publisher:yearly': env.PADDLE_PRICE_PUBLISHER_YEARLY || ''
+    },
+    // Extras, per billing period ("game:monthly", ...)
+    extras: {
+      'game:monthly': env.PADDLE_PRICE_EXTRA_GAME_MONTHLY || '', 'game:yearly': env.PADDLE_PRICE_EXTRA_GAME_YEARLY || '',
+      'login:monthly': env.PADDLE_PRICE_EXTRA_LOGIN_MONTHLY || '', 'login:yearly': env.PADDLE_PRICE_EXTRA_LOGIN_YEARLY || ''
     },
     required: env.BILLING_REQUIRED === '1'
   };
@@ -78,13 +92,19 @@ function status(db, cfg, studio) {
   const free = !!studio.free || !!studio.demo_until;
   const taken = db.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE founding = 1 AND status IN ('active', 'trialing', 'past_due')`).get().n;
   const offered = (k) => cfg && cfg.prices[k];
-  const limits = live && PLANS[sub.plan] ? { games: PLANS[sub.plan].games, logins: PLANS[sub.plan].logins, plan: PLANS[sub.plan].name } : Object.assign({ plan: null }, FREE_LIMITS);
+  const plan = live && PLANS[sub.plan];
+  const xg = plan && plan.extras ? (sub.extra_games || 0) : 0, xl = plan && plan.extras ? (sub.extra_logins || 0) : 0;
+  const limits = plan ? { games: plan.games + xg, logins: plan.logins + xl, plan: plan.name, extraGames: xg, extraLogins: xl } : Object.assign({ plan: null, extraGames: 0, extraLogins: 0 }, FREE_LIMITS);
+  const ex = (cfg && cfg.extras) || {};
+  const extrasReady = !!(plan && plan.extras && ex['game:' + sub.billing_period] && ex['login:' + sub.billing_period]);
   return {
     configured: ready(cfg), required: !!(cfg && cfg.required), free, sub, live, limits,
     locked: !!(cfg && cfg.required && ready(cfg) && !free && !live),
     foundingLeft: Math.max(0, FOUNDING_SPOTS - taken),
     founding: !!(live && sub.founding),                                        // this studio has the founding discount
     foundingOpen: !!(cfg && cfg.foundingDiscount) && taken < FOUNDING_SPOTS,    // a new plan would get it
+    extrasReady,                                                               // the plan can have extra games and logins
+    extraPrices: extrasReady ? { game: extraPrice('game', sub.billing_period, live && sub.founding), login: extraPrice('login', sub.billing_period, live && sub.founding) } : null,
     offers: Object.keys(cfg ? cfg.prices : {}).filter(offered)
   };
 }
@@ -100,9 +120,13 @@ function blocks(db, cfg, studio, what) {
   const max = st.limits[what];
   if (have < max) return null;
   const noun = what === 'games' ? (max === 1 ? 'game' : 'games') : (max === 1 ? 'login' : 'logins');
-  const bigger = Object.keys(PLANS).filter((k) => k !== 'founding' && PLANS[k][what] > max).map((k) => PLANS[k].name)[0];
-  return (st.limits.plan ? 'The ' + st.limits.plan + ' plan includes ' : 'This studio can have ') + max + ' ' + noun + '.' +
-    (bigger && st.limits.plan ? ' The ' + bigger + ' plan allows more: change it under Plan on the Studio page.' : '');
+  const bigger = Object.keys(PLANS).filter((k) => PLANS[k][what] > max).map((k) => PLANS[k].name)[0];
+  const kind = what === 'games' ? 'game' : 'login';
+  const x = what === 'games' ? st.limits.extraGames : st.limits.extraLogins;
+  const head = (st.limits.plan ? 'The ' + st.limits.plan + ' plan' + (x ? ' with ' + x + ' extra' : '') + ' includes ' : 'This studio can have ') + max + ' ' + noun + '.';
+  if (!st.limits.plan) return head;
+  if (st.extrasReady && x < MAX_EXTRA) return head + ' Add an extra ' + kind + ' for ' + st.extraPrices[kind] + ' under Plan in Settings' + (bigger ? ', or change to the ' + bigger + ' plan.' : '.');
+  return head + (bigger ? ' The ' + bigger + ' plan allows more: change it under Plan in Settings.' : '');
 }
 
 /** Starts a checkout for "plan:period": a Paddle transaction for that price, remembered for the studio. Returns the URL to send the owner to. */
@@ -130,11 +154,16 @@ function save(db, cfg, studioId, sub) {
   const item = (sub.items || []).find((i) => i.price && choiceOfPrice(cfg, i.price.id));
   const choice = item ? choiceOfPrice(cfg, item.price.id) : null;
   const founding = !!(cfg.foundingDiscount && sub.discount && sub.discount.id === cfg.foundingDiscount) ? 1 : 0;
-  db.prepare(`INSERT INTO subscriptions (studio_id, paddle_subscription_id, paddle_customer_id, plan, billing_period, founding, status, period_ends_at, scheduled_change, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(studio_id) DO UPDATE SET paddle_subscription_id = excluded.paddle_subscription_id,
-    paddle_customer_id = excluded.paddle_customer_id, plan = excluded.plan, billing_period = excluded.billing_period, founding = excluded.founding, status = excluded.status,
+  // Extras are items with the extra game or extra login price; their quantity is how many
+  const ex = cfg.extras || {};
+  const qty = (kind) => (sub.items || []).filter((i) => i.price && ['monthly', 'yearly'].some((p) => ex[kind + ':' + p] && ex[kind + ':' + p] === i.price.id))
+    .reduce((n, i) => n + Math.max(0, Math.floor(Number(i.quantity) || 0)), 0);
+  db.prepare(`INSERT INTO subscriptions (studio_id, paddle_subscription_id, paddle_customer_id, plan, billing_period, founding, extra_games, extra_logins, status, period_ends_at, scheduled_change, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(studio_id) DO UPDATE SET paddle_subscription_id = excluded.paddle_subscription_id,
+    paddle_customer_id = excluded.paddle_customer_id, plan = excluded.plan, billing_period = excluded.billing_period, founding = excluded.founding,
+    extra_games = excluded.extra_games, extra_logins = excluded.extra_logins, status = excluded.status,
     period_ends_at = excluded.period_ends_at, scheduled_change = excluded.scheduled_change, updated_at = excluded.updated_at`)
-    .run(studioId, sub.id, sub.customer_id || null, choice ? choice.split(':')[0] : null, choice ? choice.split(':')[1] : null, founding, String(sub.status || ''),
+    .run(studioId, sub.id, sub.customer_id || null, choice ? choice.split(':')[0] : null, choice ? choice.split(':')[1] : null, founding, qty('game'), qty('login'), String(sub.status || ''),
       (sub.current_billing_period && sub.current_billing_period.ends_at) || null,
       sub.scheduled_change ? sub.scheduled_change.action + ' ' + (sub.scheduled_change.effective_at || '') : null, new Date().toISOString());
 }
@@ -143,28 +172,53 @@ function save(db, cfg, studioId, sub) {
  * Switches a paying studio to another plan or billing period, prorated at once (Paddle charges or credits the difference).
  * A founding studio keeps its discount: it belongs to the subscription, which a plan change doesn't replace.
  */
-function checkChange(db, cfg, studio, choice) {
+/**
+ * Checks a change of plan and/or extras. extras = { games, logins } to set them; without it a plan change keeps the
+ * studio's extras (and drops them on a plan without extras). Returns the status and the extras after the change.
+ */
+function checkChange(db, cfg, studio, choice, extras) {
   const st = status(db, cfg, studio);
   if (!st.live) throw new Error('This studio has no plan to change yet.');
   if (!CHOICE.test(choice || '') || !cfg.prices[choice]) throw new Error('That plan isn\'t available.');
-  if (st.sub.plan + ':' + st.sub.billing_period === choice) throw new Error('That\'s already this studio\'s plan.');
-  return st;
+  const [planKey, period] = choice.split(':');
+  const plan = PLANS[planKey];
+  let games = 0, logins = 0;
+  if (plan.extras) {
+    games = extras ? extras.games : (st.sub.extra_games || 0);
+    logins = extras ? extras.logins : (st.sub.extra_logins || 0);
+    if (![games, logins].every((n) => Number.isInteger(n) && n >= 0 && n <= MAX_EXTRA)) throw new Error('Choose between 0 and ' + MAX_EXTRA + ' extra games and extra logins.');
+    const ex = cfg.extras || {};
+    if ((games && !ex['game:' + period]) || (logins && !ex['login:' + period])) throw new Error('Extras aren\'t available yet.');
+  } else if (extras && (extras.games || extras.logins)) throw new Error('The ' + plan.name + ' plan has no extras: its games and logins are unlimited.');
+  const same = st.sub.plan + ':' + st.sub.billing_period === choice;
+  const before = { games: st.sub.extra_games || 0, logins: st.sub.extra_logins || 0 };
+  if (same && games === before.games && logins === before.logins) throw new Error(extras ? 'Those are already this studio\'s extras.' : 'That\'s already this studio\'s plan.');
+  return { st, same, before, after: { games, logins } };
 }
-const changeBody = (cfg, choice) => ({ items: [{ price_id: cfg.prices[choice], quantity: 1 }], proration_billing_mode: 'prorated_immediately' });
+/** The subscription's items for a plan and its extras (in the plan's billing period). */
+function itemsFor(cfg, choice, games, logins) {
+  const period = choice.split(':')[1];
+  const items = [{ price_id: cfg.prices[choice], quantity: 1 }];
+  if (games) items.push({ price_id: cfg.extras['game:' + period], quantity: games });
+  if (logins) items.push({ price_id: cfg.extras['login:' + period], quantity: logins });
+  return items;
+}
+const changeBody = (cfg, choice, c) => ({ items: itemsFor(cfg, choice, c.after.games, c.after.logins), proration_billing_mode: 'prorated_immediately' });
 
 /**
  * What a plan change would cost, from Paddle's preview. Changes nothing. Returns the plan's name, what is charged or credited
  * now (amounts in cents, as Paddle gives them), the next regular payment and its date, and the current "plan:period".
  */
-async function previewChange(db, cfg, fetchImpl, studio, choice) {
-  const st = checkChange(db, cfg, studio, choice);
-  const p = await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id + '/preview', changeBody(cfg, choice)) || {};
+async function previewChange(db, cfg, fetchImpl, studio, choice, extras) {
+  const c = checkChange(db, cfg, studio, choice, extras), st = c.st;
+  const p = await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id + '/preview', changeBody(cfg, choice, c)) || {};
   const r = (p.update_summary && p.update_summary.result) || {};
   const next = p.next_transaction || {};
   const totals = (next.details && next.details.totals) || {};
   const cur = (c) => (/^[A-Z]{3}$/.test(c || '') ? c : (/^[A-Z]{3}$/.test(p.currency_code || '') ? p.currency_code : 'EUR'));
   return {
-    name: PLANS[choice.split(':')[0]].name, current: st.sub.plan + ':' + st.sub.billing_period,
+    name: PLANS[choice.split(':')[0]].name, current: st.sub.plan + ':' + st.sub.billing_period, same: c.same, extras: { before: c.before, after: c.after },
+    founding: st.founding, extrasOnPlan: !!PLANS[choice.split(':')[0]].extras,
     now: { action: r.action === 'credit' ? 'credit' : 'charge', amount: Math.max(0, Number(r.amount) || 0), currency: cur(r.currency_code) },
     next: next.billing_period && next.billing_period.starts_at
       ? { amount: Math.max(0, Number(totals.grand_total || totals.total) || 0), currency: cur(totals.currency_code), date: String(next.billing_period.starts_at) } : null
@@ -172,9 +226,9 @@ async function previewChange(db, cfg, fetchImpl, studio, choice) {
 }
 
 /** Changes plan, after the owner has seen the preview and confirmed: prorated at once (Paddle charges or credits the difference). */
-async function changePlan(db, cfg, fetchImpl, studio, choice) {
-  const st = checkChange(db, cfg, studio, choice);
-  await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id, changeBody(cfg, choice));
+async function changePlan(db, cfg, fetchImpl, studio, choice, extras) {
+  const c = checkChange(db, cfg, studio, choice, extras), st = c.st;
+  await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id, changeBody(cfg, choice, c));
   save(db, cfg, studio.id, await api(cfg, fetchImpl, 'GET', '/subscriptions/' + st.sub.paddle_subscription_id));
   return PLANS[choice.split(':')[0]].name;
 }
@@ -230,4 +284,4 @@ async function portalUrl(db, cfg, fetchImpl, studio) {
 
 const isChoice = (c) => CHOICE.test(String(c || ''));
 
-module.exports = { isChoice, PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, previewChange, changePlan, verify, handle, portalUrl, choiceOfPrice };
+module.exports = { isChoice, PLANS, EXTRAS, MAX_EXTRA, extraPrice, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, previewChange, changePlan, verify, handle, portalUrl, choiceOfPrice };
