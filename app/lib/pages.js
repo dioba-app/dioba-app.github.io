@@ -54,7 +54,7 @@ const STYLE = `
   .pill.ok { background: #E6F1F1; border-color: #BFDCDC; } .pill.warn { background: #FFF4E0; border-color: #F0D29B; }
   .demo-bar { background: #FFF4E0; border: 1px solid #F0D29B; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); font-size: var(--t-small); }
   .demo-bar a { font-weight: 600; }
-  .welcome { border-color: var(--primary); }
+  .welcome { border-color: var(--primary); margin-bottom: var(--s-5); }
   .welcome .row { align-items: flex-end; }
   details.danger > summary { cursor: pointer; font-weight: 600; }
   /* Viewers: every form that changes something is hidden (the server refuses them too) */
@@ -85,6 +85,18 @@ const STYLE = `
   .checklist li { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2) 0; }
   .checklist .tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; margin-top: 1px; }
   .checklist li.done .tick { background: var(--primary); border-color: var(--primary); }
+  .checklist li.next .tick { border-color: var(--primary); }
+  .checklist li.next > span:last-child { font-weight: 600; }
+  .checklist li.next .btn { font-weight: 600; }
+  /* Team: the extra deal options fold away; each person is a short summary until you edit */
+  details.more { margin-top: var(--s-3); }
+  details.more > summary, details.edit > summary { cursor: pointer; }
+  details.more > summary { color: var(--ink-soft); font-size: var(--t-small); font-weight: 600; padding: 4px 0; }
+  details.edit > summary { list-style: none; display: inline-flex; } details.edit > summary::-webkit-details-marker { display: none; }
+  details.edit[open] > summary { margin-bottom: var(--s-3); }
+  .person-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
+  .person-head h3 { margin: 0; }
+  .next-steps { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-6); }
   .checklist li.done > span:last-child { color: var(--ink-soft); text-decoration: line-through; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* Checkboxes: a small rounded box with a drawn tick, in the brand colour (not stretched by table input widths) */
@@ -216,7 +228,8 @@ function homePage(d) {
   const apps = Object.keys(appNames);
   // Getting started: shown until the first statements are sent
   const p = d.progress || {}, first = games[0];
-  const step = (done, text) => '<li class="' + (done ? 'done' : '') + '"><span class="tick" aria-hidden="true">' + (done ? '✓' : '') + '</span><span>' + text + (done ? ' <span class="sr">(done)</span>' : '') + '</span></li>';
+  const step = (done, text, next) => '<li class="' + (done ? 'done' : next ? 'next' : '') + '"><span class="tick" aria-hidden="true">' + (done ? '✓' : '') + '</span><span>' + text + (done ? ' <span class="sr">(done)</span>' : '') +
+    (next && studio.role !== 'viewer' ? '<br><a class="btn btn-primary btn-sm" href="' + next[1] + '" style="margin-top:var(--s-2)">' + next[0] + '</a>' : '') + '</span></li>';
   // A brand-new studio first names its game (it starts as "My game") and picks its currency
   const fresh = !studio.demo_until && studio.role !== 'viewer' && games.length === 1 && first.name === 'My game' && !p.revenue && !p.team && !p.sent;
   const welcome = !fresh ? '' : '<section class="panel welcome"><h2>Welcome to Dioba Sync</h2><p class="muted">First, the game whose revenue you share. You can add more games later.</p>' +
@@ -224,11 +237,17 @@ function homePage(d) {
     '<label class="f">Game name<input class="input" name="name" required maxlength="80" placeholder="e.g. Moonlit Harbor" autofocus style="width:16rem;max-width:100%"></label>' +
     '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label>' +
     '<button class="btn btn-primary" type="submit">Continue</button></form></section>';
-  const start = p.sent ? '' : welcome + '<section class="panel start"><h2>Getting started</h2><ol class="checklist">' +
-    step(p.revenue, 'Add revenue: <a href="' + gameUrl(first) + '">type a month, import a sales report</a>, or connect Steam below') +
-    step(p.team, 'Add the people you pay and their deal on the <a href="' + gameUrl(first, '/team') + '">Team</a> page') +
-    step(false, 'Check a month on <a href="' + gameUrl(first, '/payouts') + '">Payouts and statements</a> and send the statements') +
+  const todo = fresh ? 0 : !p.revenue ? 1 : !p.team ? 2 : 3;   // the step to do next gets a button (a new studio first names its game)
+  const start = p.sent ? '' : '<section class="panel start"><h2>Getting started</h2><ol class="checklist">' +
+    step(p.revenue, 'Add revenue: <a href="' + gameUrl(first) + '">type a month, import a sales report</a>, or connect Steam below', todo === 1 && ['Add ' + esc(first.name) + '\'s revenue', gameUrl(first)]) +
+    step(p.team, 'Add the people you pay and their deal on the <a href="' + gameUrl(first, '/team') + '">Team</a> page', todo === 2 && ['Add the people you pay', gameUrl(first, '/team')]) +
+    step(false, 'Check a month on <a href="' + gameUrl(first, '/payouts') + '">Payouts and statements</a> and send the statements', todo === 3 && ['Check and send statements', gameUrl(first, '/payouts')]) +
     '</ol></section>';
+  // A brand-new studio sees the first step, the checklist and Steam; games, history and settings come once the game has a name
+  if (fresh) {
+    return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.personEmail || studio.email) + '</p>' + notice(d.notice) +
+      welcome + start + '<section class="panel" style="margin-top:var(--s-5)">' + steamPanel + '</section>', { studio, csrf, games, home: true });
+  }
   return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">' + (studio.demo_until ? 'A demo studio with a sample game' : 'Logged in as ' + esc(studio.personEmail || studio.email) + (studio.role && studio.role !== 'owner' ? ' (' + (studio.role === 'viewer' ? 'viewer: you can see everything but change nothing' : 'editor') + ')' : '')) + '</p>' + notice(d.notice) + start +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
     '<section class="panel"><h2>Games</h2><div class="wrap"><table><tr><th>Game</th><th class="l">Steam apps</th><th></th></tr>' + gameRows + '</table></div>' +
@@ -401,6 +420,7 @@ function gamePage(d) {
   const cur = s.currency;
   const anyImports = revenue.some((r) => r.importCents);
   const thisMonth = new Date().toISOString().slice(0, 7);
+  const lastMonth = (() => { const t = new Date(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() - 1); return t.toISOString().slice(0, 7); })();
   const revRows = revenue.map((r) => {
     const fid = 'm' + r.month, label = monthLabel(r.month);
     return '<tr><td class="b">' + label + '</td>' +
@@ -431,7 +451,7 @@ function gamePage(d) {
   // Typing a month's revenue by hand: for studios without Steam, or for a month a report doesn't cover
   const addMonth = '<section class="panel edit-only"><h2>Add a month by hand</h2><p class="muted">What this game brought in for the month, after every store\'s cut: the amount that reached your bank.</p>' +
     '<form method="post" action="' + gameUrl(game, '/revenue/add') + '" class="row">' + hidden(csrf) +
-    '<label class="f">Month<input class="input" type="month" name="month" value="' + esc(thisMonth) + '" max="' + esc(thisMonth) + '" required pattern="\\d{4}-\\d{2}" placeholder="2026-08" style="width:10rem"></label>' +
+    '<label class="f">Month<input class="input" type="month" name="month" value="' + esc(lastMonth) + '" max="' + esc(thisMonth) + '" required pattern="\\d{4}-\\d{2}" placeholder="2026-08" style="width:10rem"></label>' +
     '<label class="f">Amount received (' + esc(cur) + ')<input class="input" name="amount" inputmode="decimal" required placeholder="0.00" style="width:9rem"></label>' +
     '<button class="btn btn-primary btn-sm" type="submit">Add month</button></form>' +
     '<p class="muted" style="margin:var(--s-3) 0 0">Months in between are filled in as 0, and you can change any month in the table below.</p></section>';
@@ -454,7 +474,7 @@ function gamePage(d) {
     '<h2>Revenue received</h2><p class="muted">' + explain + '</p>' +
     (revenue.length ? '<div class="wrap"><table>' + head + revRows + '</table></div>'
       : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam on the <a href="/studio/">Studio</a> page') + '.</p>') +
-    '<p class="muted" style="margin-top:var(--s-6)">Next: add the people you pay on the <a href="' + gameUrl(game, '/team') + '">Team</a> page; their payouts follow from this revenue.</p>' +
+    (revenue.length ? '<div class="next-steps"><a class="btn btn-sm" href="' + gameUrl(game, '/team') + '">Next: the people you pay and their deal →</a><a class="btn btn-sm" href="' + gameUrl(game, '/payouts') + '">Payouts and statements →</a></div>' : '') +
     '<section class="panel edit-only" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
     '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem;max-width:100%"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
     (steam ? '' : '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Steam settings (for when you connect Steam)</summary><form method="post" action="' + gameUrl(game, '/settings') + '" style="margin-top:var(--s-3)">' + hidden(csrf) + steamFields + '</form></details>') +
