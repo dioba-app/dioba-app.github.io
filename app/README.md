@@ -142,7 +142,7 @@ another's games, revenue, imports, team, payouts or statements by changing numbe
   emails hello@dioba.app (`ALERT_TO` in `/etc/dioba-app/app.env`) with its last log lines, through Resend.
 - Every morning `dioba-check.timer` checks that the certificate has more than 14 days left and the disk is under 85%
   full, and emails if not. Try it: `systemctl start dioba-check` (logs: `journalctl -u dioba-check`); test email:
-  `sudo -u dioba-app env $(grep -v '^#' /etc/dioba-app/app.env | xargs) node /opt/dioba-app/alert.js test`.
+  `systemd-run --wait --pipe -p User=dioba-app -p Group=dioba-app -p EnvironmentFile=/etc/dioba-app/app.env /usr/bin/env node /opt/dioba-app/alert.js test`.
 - Each service also gets a sandbox drop-in (`/etc/systemd/system/<unit>.d/hardening.conf`, from `app/systemd/`): no
   root powers (the backup keeps only cross-owner file access), a system-call filter, network limited to IP and
   local sockets, and private files by default. Check with `systemd-analyze security <unit>`. To undo one: delete its
