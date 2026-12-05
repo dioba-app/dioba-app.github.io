@@ -272,8 +272,8 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
           if (studio.demo_until) return page(Object.assign(base, { message: 'The demo can\'t buy a plan. With your own account you choose one here.', links: [['Reserve a founding spot', '/reserve.html', true]] }));
           if (studio.realRole !== 'owner') return page(Object.assign(base, { message: 'Only the owner of ' + pages.esc(studio.name) + ' can choose its plan. Ask them, or see your plan in Settings.', links: [['Settings', '/studio/settings']] }));
           if (st.live) return redirect(res, '/studio/settings?ok=' + encodeURIComponent('You already have a plan. Change it here, under Plan.') + '#plan');
-          if (!st.offers.includes(choice)) return page(Object.assign(base, { message: choice.startsWith('founding') ? 'The founding spots are all taken. The other plans are still open.' : 'That plan isn\'t available.', links: [['Compare plans', '/#pricing', true]] }));
-          return page(base);
+          if (!st.offers.includes(choice)) return page(Object.assign(base, { message: 'That plan isn\'t available.', links: [['Compare plans', '/#pricing', true]] }));
+          return page(Object.assign(base, { founding: st.foundingOpen ? { left: st.foundingLeft } : null }));
         }
         // The pay page: Paddle sends the owner here with ?_ptxn=<transaction>, and Paddle.js opens the checkout. Only this
         // page may load Paddle's scripts and frames.
@@ -402,7 +402,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (!s) return html(res, 400, pages.messagePage('That link has expired', 'Login links work once, for 15 minutes. Ask for a new one.', ['Get a new link', '/studio/login']));
         // Back to the plan someone was choosing when they had to log in first (only that page, never another address)
         const next = cookies(req)[NEXT] || '';
-        const to = /^\/studio\/plans\?choice=(founding|indie|studio|publisher):(monthly|yearly)$/.test(next) ? next : '/studio/';
+        const to = /^\/studio\/plans\?choice=(indie|studio|publisher):(monthly|yearly)$/.test(next) ? next : '/studio/';
         const set = [setCookie(s.cookie, auth.SESSION_DAYS * 86400)].concat(secure ? [OLD_COOKIE] : [], next ? [nextCookie('', 0)] : []);
         return redirect(res, to, { 'Set-Cookie': set.length === 1 ? set[0] : set });
       }

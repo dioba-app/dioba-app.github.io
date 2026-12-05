@@ -38,6 +38,7 @@
         api = mod.run({
           host: sceneEl, hud: hud,
           potAmount: document.getElementById('potAmount'), potLabel: document.getElementById('potLabel'),
+          sound: window.diobaSound ? window.diobaSound.play : null,
           onDone: function () { if (token === my) showLogo(); }
         });
         if (!api) goStatic(); else state = 'playing';

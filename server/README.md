@@ -88,7 +88,7 @@ and puts the backups back if the test fails; it prints the command to undo it la
 
 `https://dioba.app/admin`, user `admin`:
 
-- **Gate**: the plan's first check, "yes" to €99 a year: 10 answers from at least 7 different studios.
+- **Gate**: the plan's first check, "yes" to paying for Dioba Sync: 10 answers from at least 7 different studios.
 - **Founding spot reservations** and **Google Sheet requests**, newest first, with **Delete** (for GDPR erasure requests).
 - **Download sign-ups (CSV)**.
 - **Import from Google Forms**: upload a responses CSV (Google Forms > Responses > Download responses). Columns are found from the question titles, original dates are kept, and people already in the database are never overwritten, so importing twice is safe. Answers that don't match a known column go into the note.

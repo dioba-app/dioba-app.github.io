@@ -256,12 +256,15 @@ function settingsPage(d) {
 }
 
 /** /studio/plans?choice=plan:period, where the website's plan buttons lead: confirm the plan, then Paddle's checkout. */
-function planChoicePage({ studio, csrf, choice, plans, message, links }) {
+function planChoicePage({ studio, csrf, choice, plans, message, links, founding }) {
   const [plan, period] = String(choice || '').split(':');
   const p = plans[plan];
   const body = message
     ? '<p class="lead">' + message + '</p>' + (links || []).map((l) => '<a class="btn' + (l[2] ? ' btn-primary' : '') + '" href="' + esc(l[1]) + '" style="margin:0 var(--s-2) var(--s-2) 0">' + esc(l[0]) + '</a>').join('')
-    : '<p class="lead">You\'re choosing the <b>' + esc(p.name) + ' plan</b> for ' + esc(studio.name) + ': ' + esc(p.prices[period]) + '.</p><p class="muted">' + esc(p.note) +
+    : '<p class="lead">You\'re choosing the <b>' + esc(p.name) + ' plan</b> for ' + esc(studio.name) + ': ' +
+      (founding ? '<b>' + esc(p.founding[period]) + '</b> as a founding studio (normally ' + esc(p.prices[period]) + ').</p>' +
+        '<p class="notice">You\'re one of the first 10 studios: 50% off, for as long as you keep a plan, even if you change it. ' + Number(founding.left) + ' of 10 founding spots left.</p>'
+        : esc(p.prices[period]) + '.</p>') + '<p class="muted">' + esc(p.note) +
       '. Paddle, our payment provider, handles the payment, the VAT and your invoice. You can change or cancel the plan in Settings.</p>' +
       '<form method="post" action="/studio/billing/checkout" class="keep" style="margin-top:var(--s-5)">' + hidden(csrf) + '<input type="hidden" name="choice" value="' + esc(choice) + '">' +
       '<button class="btn btn-primary" type="submit">Continue to payment</button> <a class="text-link" href="/#pricing" style="margin-left:var(--s-3)">Compare plans</a></form>';
@@ -308,34 +311,38 @@ function planPanel(d) {
   const day = (iso) => esc(String(iso || '').slice(0, 10));
   const periods = { monthly: 'Monthly', yearly: 'Yearly' };
   const current = b.sub && b.sub.status !== 'canceled' ? b.sub.plan + ':' + b.sub.billing_period : null;
+  const half = current ? b.founding : b.foundingOpen;                    // the prices to show: founding (50% off) or normal
+  const priceOf = (p, period) => (half && plans[p].founding ? plans[p].founding[period] : plans[p].prices[period]);
+  const foundingLine = b.foundingOpen ? ' The first 10 studios to choose a plan get <b>50% off it for life</b>: ' + b.foundingLeft + ' of 10 founding spots left.' : '';
   // One card per plan, with a button per billing period it's offered in
   const byPlan = {};
   for (const k of b.offers) { const [plan, period] = k.split(':'); (byPlan[plan] = byPlan[plan] || []).push(period); }
   const action = current ? '/studio/billing/change' : '/studio/billing/checkout';
-  const cards = Object.keys(plans).filter((p) => byPlan[p] && !(current && p === 'founding')).map((p) => {
+  const cards = Object.keys(plans).filter((p) => byPlan[p]).map((p) => {
     const buttons = byPlan[p].map((period) => {
       const k = p + ':' + period, here = k === current;
       return owner && !here ? '<form method="post" action="' + action + '" class="keep">' + hidden(csrf) + '<input type="hidden" name="choice" value="' + k + '">' +
-        '<button class="btn ' + (current ? '' : 'btn-primary ') + 'btn-sm" type="submit">' + esc(plans[p].prices[period]) + '</button></form>'
-        : '<div class="muted">' + esc(plans[p].prices[period]) + (here ? ' · <b>your plan</b>' : '') + '</div>';
+        '<button class="btn ' + (current ? '' : 'btn-primary ') + 'btn-sm" type="submit">' + esc(priceOf(p, period)) + '</button></form>'
+        : '<div class="muted">' + esc(priceOf(p, period)) + (here ? ' · <b>your plan</b>' : '') + '</div>';
     }).join('');
     return '<div class="plan' + (current && current.startsWith(p + ':') ? ' current' : '') + '"><b>' + esc(plans[p].name) + '</b><div class="muted">' + esc(plans[p].note) +
-      (p === 'founding' ? ' ' + b.foundingLeft + ' of 10 spots left.' : '') + '</div>' + buttons + '</div>';
+      (half ? '. Founding price, normally ' + esc(plans[p].prices[byPlan[p][0]]) : '') + '</div>' + buttons + '</div>';
   }).join('');
   const uses = '<p class="muted">This studio has ' + (usage.games || 0) + ' of ' + b.limits.games + ' games and ' + (usage.logins || 0) + ' of ' + b.limits.logins + ' logins' +
     (b.limits.plan ? ' its plan includes.' : '.') + '</p>';
   let body;
   if (current) {
-    const p = plans[b.sub.plan] || { name: 'Paid', prices: {} };
-    body = '<p><b>' + esc(p.name) + ' plan</b> · ' + esc(p.prices[b.sub.billing_period] || '') + ' · ' + (b.sub.status === 'past_due' ? '<span class="pill warn">Payment failed: Paddle is retrying</span>'
+    const p = plans[b.sub.plan] || { name: 'Paid', prices: {}, founding: {} };
+    body = '<p><b>' + esc(p.name) + ' plan</b> · ' + esc((b.founding ? p.founding : p.prices)[b.sub.billing_period] || '') + ' · ' +
+      (b.founding ? '<span class="pill ok">Founding: 50% off for life</span> ' : '') + (b.sub.status === 'past_due' ? '<span class="pill warn">Payment failed: Paddle is retrying</span>'
       : b.sub.status === 'paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill ok">Active</span>') + '</p>' +
       (b.sub.scheduled_change && /^cancel/.test(b.sub.scheduled_change) ? '<p class="muted">Cancelled: it ends on ' + day(b.sub.scheduled_change.split(' ')[1]) + '.</p>'
         : b.sub.period_ends_at ? '<p class="muted">Renews on ' + day(b.sub.period_ends_at) + '.</p>' : '') + uses +
       (owner ? '<form method="post" action="/studio/billing/portal" class="keep">' + hidden(csrf) + '<button class="btn btn-sm" type="submit">Manage billing</button></form><p class="muted" style="margin-top:var(--s-2)">Invoices, payment method and cancelling, on Paddle.</p>' : '') +
       (cards ? '<h3 style="margin-top:var(--s-5)">Change plan</h3><p class="muted">Pick a plan to see what it costs now and later. Nothing changes until you confirm.</p><div class="plans">' + cards + '</div>' : '');
   } else {
-    const intro = b.free ? '<p><b>Free beta</b> · ' + esc(studio.name) + ' doesn\'t need a plan. When you\'re ready to support Dioba, the founding plan locks in its price for life.</p>'
-      : '<p><b>No plan</b> · Choose one to keep using Dioba Sync. Paying yearly gets you two months free.</p>';
+    const intro = b.free ? '<p><b>Free beta</b> · ' + esc(studio.name) + ' doesn\'t need a plan.' + (foundingLine ? ' When you\'re ready to support Dioba:' + foundingLine.replace(/^ The/, ' the') : '') + '</p>'
+      : '<p><b>No plan</b> · Choose one to keep using Dioba Sync. Paying yearly gets you two months free.' + foundingLine + '</p>';
     body = intro + uses + '<p style="margin-top:var(--s-3)"><a class="btn btn-sm" href="/#pricing">See the plans</a></p>' +
       (owner ? '' : '<p class="muted" style="margin-top:var(--s-3)">Only the studio\'s owner can choose a plan.</p>');
   }

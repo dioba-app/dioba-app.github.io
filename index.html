@@ -116,6 +116,7 @@
   .plans-3 { grid-template-columns: repeat(3, 1fr); }
   .plans-after { margin: var(--s-8) 0 var(--s-4); }
   .plans-after .price-note { margin-bottom: 0; }
+  .price-note.founding { color: var(--caramel); font-weight: 600; margin-top: calc(-1 * var(--s-2)); }
   .plan { padding: var(--s-6) var(--s-7) 0 0; display: flex; flex-direction: column; scroll-margin-top: 96px; }
   .plan + .plan { padding: var(--s-6) 0 0 var(--s-7); border-left: 1px solid var(--line); }
   .plan-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
@@ -207,6 +208,13 @@
   .stage-controls { position: absolute; right: var(--s-4); bottom: var(--s-4); display: flex; gap: var(--s-2); }
   .stage-controls [hidden] { display: none; }
   .stage-controls .btn { background: rgba(249,245,239,.92); }
+  /* Sound: a speaker button and a volume slider (assets/sound.js) */
+  .sound-ctl { display: flex; align-items: center; gap: var(--s-2); background: rgba(249,245,239,.92); border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px 2px 2px; }
+  .sound-ctl[hidden], .stage.static .sound-ctl { display: none; }
+  .sound-ctl .btn { background: transparent; border-color: transparent; gap: 6px; }
+  .sound-ctl svg { width: 18px; height: 18px; flex: none; }
+  .sound-ctl .wave { display: none; } .sound-ctl [aria-pressed="true"] .wave { display: inline; } .sound-ctl [aria-pressed="true"] .mute { display: none; }
+  .sound-ctl input[type="range"] { width: 92px; accent-color: var(--caramel); cursor: pointer; }
   .stage.static .stage-scene, .stage.static .hud { display: none; }
   .stage.static .stage-box { height: clamp(440px, 60vh, 560px); }
   @media (max-width: 899px) {
@@ -259,6 +267,10 @@
       <div class="stage-controls">
     <button class="btn btn-sm" id="skipIntro" type="button" hidden>Skip animation</button>
     <button class="btn btn-sm" id="replayIntro" type="button" hidden>Replay</button>
+    <div class="sound-ctl" id="soundCtl" hidden>
+      <button class="btn btn-sm" id="soundToggle" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="mute" d="m16 9 5 6m0-6-5 6"/></svg><span class="lbl">Sound off</span></button>
+      <input type="range" id="soundVol" min="0" max="100" step="1" value="0" aria-label="Sound volume">
+    </div>
       </div>
     </div>
     <div class="stage-copy" id="stageCopy">
@@ -370,8 +382,8 @@
         <div class="plan" id="beta">
           <div class="plan-name"><h3 class="h3">Dioba Sync</h3><span class="plan-state">Free during beta</span></div>
           <p class="desc">A web app at dioba.app that imports your Steam sales and drafts every statement</p>
-          <p class="price">€99 <span>a year, locked for life</span></p>
-          <p class="price-note">For the first 10 founding studios: everything in the Studio plan, at this price for as long as you stay.</p>
+          <p class="price">50% off <span>for life</span></p>
+          <p class="price-note">For the first 10 founding studios: half price on any plan below, for as long as you keep one. From €9.50 a month.</p>
           <ul>
             <li>Connect your Steam financial key once</li>
             <li>Steam sales imported every day; other stores from a CSV report</li>
@@ -391,12 +403,13 @@
       <div class="plans plans-3">
         <div class="plan">
           <div class="plan-name"><h3 class="h3">Indie</h3></div>
-          <p class="desc">For a studio with one game</p>
+          <p class="desc">For a small studio with a few games</p>
           <p class="price">€19 <span>a month</span></p>
           <p class="price-note">or €190 a year, two months free</p>
+          <p class="price-note founding">Founding studios: €9.50 a month or €95 a year</p>
           <ul>
-            <li>1 game</li>
-            <li>2 logins (you and one more)</li>
+            <li>Up to 3 games</li>
+            <li>3 logins (you and two more)</li>
             <li>Unlimited people on the revenue share</li>
           </ul>
           <div class="cta-row">
@@ -406,11 +419,12 @@
         </div>
         <div class="plan">
           <div class="plan-name"><h3 class="h3">Studio</h3></div>
-          <p class="desc">For a studio with a few games</p>
+          <p class="desc">For a busy studio and its team</p>
           <p class="price">€39 <span>a month</span></p>
           <p class="price-note">or €390 a year, two months free</p>
+          <p class="price-note founding">Founding studios: €19.50 a month or €195 a year</p>
           <ul>
-            <li>Up to 5 games</li>
+            <li>Up to 10 games</li>
             <li>10 logins, as editors or viewers</li>
             <li>Unlimited people on the revenue share</li>
           </ul>
@@ -424,6 +438,7 @@
           <p class="desc">For publishers and bigger teams</p>
           <p class="price">€99 <span>a month</span></p>
           <p class="price-note">or €990 a year, two months free</p>
+          <p class="price-note founding">Founding studios: €49.50 a month or €495 a year</p>
           <ul>
             <li>Unlimited games</li>
             <li>Unlimited logins</li>
@@ -498,8 +513,9 @@
 </div><!-- .page -->
 
 <script src="calculator/engine.js"></script>
-<script src="assets/home-stage.js?v=20261205"></script>
-<script type="module" src="assets/home-3d.js?v=20261205"></script>
+<script src="assets/sound.js?v=20261205"></script>
+<script src="assets/home-stage.js?v=20261205s"></script>
+<script type="module" src="assets/home-3d.js?v=20261205s"></script>
 <script src="assets/home.js?v=20261205"></script>
 </body>
 </html>

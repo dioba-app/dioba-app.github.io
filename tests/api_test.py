@@ -99,7 +99,7 @@ class ApiTest(unittest.TestCase):
     def test_03_validation(self):
         for body, msg in [({'kind': 'reserve', 'email': 'not-an-email', 'studio': 'X', 'pay99': 'yes'}, 'valid email'),
                           ({'kind': 'reserve', 'email': 'a@b.co', 'pay99': 'yes'}, 'studio'),
-                          ({'kind': 'reserve', 'email': 'a@b.co', 'studio': 'X'}, '€99'),
+                          ({'kind': 'reserve', 'email': 'a@b.co', 'studio': 'X'}, 'paying'),
                           ({'kind': 'reserve', 'email': 'a@b.co', 'studio': 'X', 'pay99': 'yes', 'team_size': 'four'}, 'number'),
                           ({'kind': 'admin', 'email': 'a@b.co'}, 'Unknown form')]:
             s, out, _ = self.req('POST', '/api/signup', json_body=body)

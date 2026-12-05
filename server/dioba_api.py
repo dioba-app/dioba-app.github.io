@@ -187,7 +187,7 @@ class Store:
             return c.execute('DELETE FROM signups WHERE id = ?', (sid,)).rowcount
 
     def gate(self):
-        """The 'yes to €99 a year' check from the plan: 10 yes answers from at least 7 different studios."""
+        """The 'yes to paying' check from the plan: 10 yes answers from at least 7 different studios."""
         with self.db() as c:
             rows = c.execute("SELECT studio, email FROM signups WHERE kind = 'reserve' AND pay99 = 'yes'").fetchall()
             total = c.execute("SELECT COUNT(*) FROM signups WHERE kind = 'reserve'").fetchone()[0]
@@ -326,7 +326,7 @@ def parse_signup(f):
         if not s['studio']:
             return None, 'Please enter your studio or team name.'
         if not s['pay99']:
-            return None, 'Please answer the question about the €99 founding price.'
+            return None, 'Please answer the question about paying for Dioba Sync.'
     return s, None
 
 
@@ -576,7 +576,7 @@ def admin_page(store, token, notice='', accounts='', shown=None, warn=False):
                 '<td><textarea class="emails" readonly rows="1" aria-label="%s emails">%s</textarea></td></tr>'
                 % (esc(label), len(emails), esc(mailto), esc(label), esc(', '.join(emails))))
 
-    email_rows = (email_group('Said yes to €99', [r for r in res if r['pay99'] == 'yes']) +
+    email_rows = (email_group('Said yes to paying', [r for r in res if r['pay99'] == 'yes']) +
                   email_group('Said maybe', [r for r in res if r['pay99'] == 'maybe']) +
                   email_group('Earning on Steam now', [r for r in res if r['on_steam'] == 'yes']))
     res_rows = ''.join(
@@ -622,7 +622,7 @@ def admin_page(store, token, notice='', accounts='', shown=None, warn=False):
 <div class="top"><h1 class="h1">Admin</h1><span style="display:flex;gap:var(--s-2);flex-wrap:wrap"><a class="btn btn-sm" href="#accounts">Dioba Sync accounts</a><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></span></div>
 %(notice)s
 %(accounts)s
-<h2>Gate: "Yes" to €99 a year</h2>
+<h2>Gate: "Yes" to paying</h2>
 <p class="sub">From the plan: start charging only when every check passes. This page counts the first one.</p>
 <div class="wrap"><table><tr><th>Check</th><th>Now</th><th>Target</th><th></th></tr>
 %(gate1)s%(gate2)s
@@ -647,7 +647,7 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
 });
 </script>
 <h2>Founding spot reservations</h2>
-<div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Game</th><th>People</th><th>€99/year</th><th>On Steam</th><th>Note</th><th></th></tr>%(res)s</table></div>
+<div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Game</th><th>People</th><th>Would pay</th><th>On Steam</th><th>Note</th><th></th></tr>%(res)s</table></div>
 <h2>Google Sheet requests</h2>
 <div class="wrap"><table><tr><th>Date</th><th>Email</th><th>Name</th><th>Studio</th><th>Updates</th><th></th></tr>%(sheetrows)s</table></div>
 <h2>Dioba Sync licences</h2>

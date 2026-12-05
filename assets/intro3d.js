@@ -410,6 +410,9 @@ export function run(opts) {
 
   // ---------- Loop ----------
   var launched = 0, left = m.revenue, potShown = m.revenue, finalShown = false, cardsShown = false, ended = false, cheered = [];
+  // Sound effects (assets/sound.js): silent unless the visitor turned sound on
+  var sfx = typeof opts.sound === 'function' ? opts.sound : function () {}, heard = {};
+  function once(name) { if (!heard[name]) { heard[name] = true; sfx(name); } }
   var clock = new THREE.Clock(), running = true, raf = 0, vproj = new THREE.Vector3(), stopAt = Infinity, simT = 0;
 
   function frame() {
@@ -434,7 +437,7 @@ export function run(opts) {
       x.group.position.y = hy;
       x.group.scale.set(s * (1 + 0.07 * e - 0.4 * hs), Math.max(0.001, s * (1 - 0.16 * e + hs)), s * (1 + 0.07 * e - 0.4 * hs));
       x.blob.scale.setScalar(2.4 * Math.max(0.001, s) * (1 - 0.35 * hy));
-      if (t >= hop + 0.21 && !cheered[i]) { cheered[i] = true; burst(x, t); }
+      if (t >= hop + 0.21 && !cheered[i]) { cheered[i] = true; burst(x, t); sfx('cheer', { i: i }); }
       x.shown += (x.got - x.shown) * Math.min(1, dt * 10);
       if (Math.abs(x.got - x.shown) < 0.005) x.shown = x.got;
       x.amtEl.textContent = money(x.shown);
@@ -450,10 +453,13 @@ export function run(opts) {
     jarPivot.rotation.x = tiltAt(t);
     jarBlob.scale.setScalar(t < T_DROP ? 0.001 : 2.9 * (1 - 0.6 * clamp01(jm.y / 6.5)) * sxz);
     jarBlob.material.opacity = 1 - 0.7 * clamp01(jm.y / 6.5);
+    if (t >= T_DROP) once('drop');
+    if (t >= T_LAND) once('land');
+    if (t >= T_TIP) once('tip');
 
     while (launched < queue.length && t >= launchAt[launched]) {
       var q = queue[launched]; launched++;
-      launch(q, t);
+      launch(q, t); sfx('launch');
       left = Math.max(0, Math.round((left - q.v) * 100) / 100);
       drainTo(launched / queue.length);
     }
@@ -480,6 +486,7 @@ export function run(opts) {
           f.mesh.position.copy(f.local); f.mesh.quaternion.copy(f.finalQ); f.mesh.scale.setScalar(1);
           x.got = Math.round((x.got + f.q.v) * 100) / 100;
           x.hitT = t; x.stack++;
+          sfx('coin', { stack: x.stack });
           popup(x, f.q.v, t);
           x.card.classList.remove('bump'); void x.card.offsetWidth; x.card.classList.add('bump');
         }
