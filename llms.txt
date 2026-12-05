@@ -12,6 +12,12 @@ Dioba is made by an independent developer in Croatia. The name is the Croatian w
 - [Free Google Sheet](https://dioba.app/sheet.html): the same rules as a spreadsheet for Google Sheets, Excel and LibreOffice.
 - [Reserve a founding spot](https://dioba.app/reserve.html): join the Dioba Sync beta.
 
+## Pricing
+
+- The calculator and the Google Sheet are free.
+- Dioba Sync is free during the beta. Founding plan: €99 a year, locked for life, for the first 10 studios (everything in Studio).
+- After the beta: Indie €19 a month (1 game, 2 logins), Studio €39 a month (up to 5 games, 10 logins), Publisher €99 a month (unlimited games and logins, priority support). Yearly billing gets two months free. Paddle handles payments, VAT and invoices.
+
 ## Key terms
 
 - From first euro: the person's percentage applies to all revenue received, from the first euro.

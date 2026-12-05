@@ -2,13 +2,18 @@
 /*
  * Paid plans through Paddle Billing (paddle.com is the merchant of record: it charges, handles VAT and sends invoices).
  *
- *   founding  €99 a year, locked for life, for the first FOUNDING_SPOTS studios
- *   monthly   €19 a month
+ *   founding   €99 a year, locked for life, for the first FOUNDING_SPOTS studios: everything in Studio
+ *   indie      €19 a month or €190 a year: 1 game, 2 logins
+ *   studio     €39 a month or €390 a year: up to 5 games, 10 logins
+ *   publisher  €99 a month or €990 a year: unlimited games and logins (a safety ceiling of 100 and 50), priority support
  *
- * Flow: the owner picks a plan -> we create a Paddle transaction for that price (and remember which studio it's for)
- * -> Paddle sends them to our pay page (/studio/billing/pay?_ptxn=...), where Paddle.js opens the checkout -> after
- * payment Paddle calls our webhook (/studio/paddle/webhook) -> we verify the signature, then ask Paddle's API for the
- * subscription's current state (events can arrive in any order) and save it.
+ * A plan's limits only stop a studio from adding more (games, logins); nothing is ever removed.
+ *
+ * Flow: the owner picks a plan and how often to pay -> we create a Paddle transaction for that price (and remember which
+ * studio it's for) -> Paddle sends them to our pay page (/studio/billing/pay?_ptxn=...), where Paddle.js opens the
+ * checkout -> after payment Paddle calls our webhook (/studio/paddle/webhook) -> we verify the signature, then ask
+ * Paddle's API for the subscription's current state (events can arrive in any order) and save it. A studio that pays
+ * can switch plans: we change the subscription's price through the API, prorated at once.
  *
  * Nothing is charged or blocked until it's configured (PADDLE_* in /etc/dioba-app/app.env), and studios marked free
  * (every beta studio) never need a plan. BILLING_REQUIRED=1 makes studios without a plan or free mark read-only.
@@ -16,12 +21,16 @@
 const crypto = require('node:crypto');
 
 const PLANS = {
-  founding: { name: 'Founding', price: '€99 a year', note: 'locked for life' },
-  monthly: { name: 'Monthly', price: '€19 a month', note: 'cancel any time' }
+  founding: { name: 'Founding', games: 5, logins: 10, prices: { yearly: '€99 a year' }, note: 'Everything in Studio, locked for life. For the first 10 studios.' },
+  indie: { name: 'Indie', games: 1, logins: 2, prices: { monthly: '€19 a month', yearly: '€190 a year' }, note: '1 game, 2 logins' },
+  studio: { name: 'Studio', games: 5, logins: 10, prices: { monthly: '€39 a month', yearly: '€390 a year' }, note: 'Up to 5 games, 10 logins' },
+  publisher: { name: 'Publisher', games: 100, logins: 50, prices: { monthly: '€99 a month', yearly: '€990 a year' }, note: 'Unlimited games and logins, priority support' }
 };
+const FREE_LIMITS = { games: 20, logins: 10 };          // beta studios (and demos): the limits from before plans
 const FOUNDING_SPOTS = 10;
 const LIVE = ['active', 'trialing', 'past_due'];       // statuses that keep a studio working (past_due: Paddle is retrying)
 const TOLERANCE_MS = 5000;                              // Paddle's recommended limit for a webhook's age
+const CHOICE = /^(founding|indie|studio|publisher):(monthly|yearly)$/;
 
 function config(env = process.env) {
   const sandbox = (env.PADDLE_ENV || 'sandbox') !== 'production';
@@ -31,13 +40,23 @@ function config(env = process.env) {
     apiKey: env.PADDLE_API_KEY || '',
     clientToken: env.PADDLE_CLIENT_TOKEN || '',
     webhookSecret: env.PADDLE_WEBHOOK_SECRET || '',
-    prices: { founding: env.PADDLE_PRICE_FOUNDING || '', monthly: env.PADDLE_PRICE_MONTHLY || '' },
+    // Paddle price IDs, one per plan and billing period ("plan:period")
+    prices: {
+      'founding:yearly': env.PADDLE_PRICE_FOUNDING || '',
+      'indie:monthly': env.PADDLE_PRICE_INDIE_MONTHLY || env.PADDLE_PRICE_MONTHLY || '',
+      'indie:yearly': env.PADDLE_PRICE_INDIE_YEARLY || '',
+      'studio:monthly': env.PADDLE_PRICE_STUDIO_MONTHLY || '',
+      'studio:yearly': env.PADDLE_PRICE_STUDIO_YEARLY || '',
+      'publisher:monthly': env.PADDLE_PRICE_PUBLISHER_MONTHLY || '',
+      'publisher:yearly': env.PADDLE_PRICE_PUBLISHER_YEARLY || ''
+    },
     required: env.BILLING_REQUIRED === '1'
   };
 }
 
-const ready = (cfg) => !!(cfg && cfg.apiKey && cfg.clientToken && cfg.webhookSecret && (cfg.prices.founding || cfg.prices.monthly));
-const planOfPrice = (cfg, priceId) => Object.keys(cfg.prices).find((k) => cfg.prices[k] && cfg.prices[k] === priceId) || null;
+const ready = (cfg) => !!(cfg && cfg.apiKey && cfg.clientToken && cfg.webhookSecret && Object.values(cfg.prices || {}).some(Boolean));
+/** "plan:period" for a Paddle price ID, or null. */
+const choiceOfPrice = (cfg, priceId) => Object.keys(cfg.prices).find((k) => cfg.prices[k] && cfg.prices[k] === priceId) || null;
 
 async function api(cfg, fetchImpl, method, path, body) {
   const res = await fetchImpl(cfg.apiBase + path, {
@@ -50,34 +69,83 @@ async function api(cfg, fetchImpl, method, path, body) {
   return json && json.data;
 }
 
-/** The studio's plan: whether it may change things, and what to show. */
+/** The studio's plan: whether it may change things, what it may add, and what to offer. */
 function status(db, cfg, studio) {
   const sub = db.prepare('SELECT * FROM subscriptions WHERE studio_id = ?').get(studio.id) || null;
   const live = !!(sub && LIVE.includes(sub.status));
   const free = !!studio.free || !!studio.demo_until;
   const taken = db.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE plan = 'founding' AND status IN ('active', 'trialing', 'past_due')`).get().n;
+  const offered = (k) => cfg && cfg.prices[k] && (!k.startsWith('founding:') || taken < FOUNDING_SPOTS || (live && sub.plan === 'founding'));
+  const limits = live && PLANS[sub.plan] ? { games: PLANS[sub.plan].games, logins: PLANS[sub.plan].logins, plan: PLANS[sub.plan].name } : Object.assign({ plan: null }, FREE_LIMITS);
   return {
-    configured: ready(cfg), required: !!(cfg && cfg.required), free, sub, live,
+    configured: ready(cfg), required: !!(cfg && cfg.required), free, sub, live, limits,
     locked: !!(cfg && cfg.required && ready(cfg) && !free && !live),
     foundingLeft: Math.max(0, FOUNDING_SPOTS - taken),
-    offers: Object.keys(PLANS).filter((k) => cfg && cfg.prices[k] && (k !== 'founding' || taken < FOUNDING_SPOTS))
+    offers: Object.keys(cfg ? cfg.prices : {}).filter(offered)
   };
 }
 
-/** Starts a checkout: a Paddle transaction for the plan's price, remembered for the studio. Returns the URL to send the owner to. */
-async function startCheckout(db, cfg, fetchImpl, studio, plan, baseUrl) {
-  if (!ready(cfg)) throw new Error('Plans aren\'t available yet.');
+/**
+ * Whether the studio may add one more game or login under its plan. Returns null when it may, or the message to show.
+ * (Free beta studios and demos keep the limits from before plans.)
+ */
+function blocks(db, cfg, studio, what) {
   const st = status(db, cfg, studio);
-  if (!st.offers.includes(plan)) throw new Error(plan === 'founding' ? 'The founding spots are all taken. The monthly plan is still open.' : 'That plan isn\'t available.');
-  if (st.live) throw new Error('This studio already has a plan. Use "Manage billing" to change it.');
+  const have = what === 'games' ? db.prepare('SELECT COUNT(*) AS n FROM games WHERE studio_id = ?').get(studio.id).n
+    : db.prepare('SELECT COUNT(*) AS n FROM studio_people WHERE studio_id = ?').get(studio.id).n;
+  const max = st.limits[what];
+  if (have < max) return null;
+  const noun = what === 'games' ? (max === 1 ? 'game' : 'games') : (max === 1 ? 'login' : 'logins');
+  const bigger = Object.keys(PLANS).filter((k) => k !== 'founding' && PLANS[k][what] > max).map((k) => PLANS[k].name)[0];
+  return (st.limits.plan ? 'The ' + st.limits.plan + ' plan includes ' : 'This studio can have ') + max + ' ' + noun + '.' +
+    (bigger && st.limits.plan ? ' The ' + bigger + ' plan allows more: change it under Plan on the Studio page.' : '');
+}
+
+/** Starts a checkout for "plan:period": a Paddle transaction for that price, remembered for the studio. Returns the URL to send the owner to. */
+async function startCheckout(db, cfg, fetchImpl, studio, choice, baseUrl) {
+  if (!ready(cfg)) throw new Error('Plans aren\'t available yet.');
+  if (!CHOICE.test(choice || '')) throw new Error('That plan isn\'t available.');
+  const st = status(db, cfg, studio);
+  if (st.live) throw new Error('This studio already has a plan. Change it under Plan, or use "Manage billing".');
+  if (!st.offers.includes(choice)) throw new Error(choice.startsWith('founding') ? 'The founding spots are all taken. The other plans are still open.' : 'That plan isn\'t available.');
+  const [plan, period] = choice.split(':');
   const txn = await api(cfg, fetchImpl, 'POST', '/transactions', {
-    items: [{ price_id: cfg.prices[plan], quantity: 1 }],
-    custom_data: { studio_id: String(studio.id), plan },
+    items: [{ price_id: cfg.prices[choice], quantity: 1 }],
+    custom_data: { studio_id: String(studio.id), plan, period },
     checkout: { url: baseUrl + '/studio/billing/pay' }
   });
   if (!txn || !/^txn_[a-z\d]+$/.test(txn.id || '')) throw new Error('Paddle didn\'t start a checkout. Try again in a minute.');
-  db.prepare('INSERT OR REPLACE INTO checkouts (transaction_id, studio_id, plan, created_at) VALUES (?, ?, ?, ?)').run(txn.id, studio.id, plan, new Date().toISOString());
+  db.prepare('INSERT OR REPLACE INTO checkouts (transaction_id, studio_id, plan, created_at) VALUES (?, ?, ?, ?)').run(txn.id, studio.id, choice, new Date().toISOString());
   return (txn.checkout && txn.checkout.url) || (baseUrl + '/studio/billing/pay?_ptxn=' + txn.id);
+}
+
+/** Saves a subscription for a studio, as Paddle's API reports it. */
+function save(db, cfg, studioId, sub) {
+  const item = (sub.items || []).find((i) => i.price && choiceOfPrice(cfg, i.price.id));
+  const choice = item ? choiceOfPrice(cfg, item.price.id) : null;
+  db.prepare(`INSERT INTO subscriptions (studio_id, paddle_subscription_id, paddle_customer_id, plan, billing_period, status, period_ends_at, scheduled_change, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(studio_id) DO UPDATE SET paddle_subscription_id = excluded.paddle_subscription_id,
+    paddle_customer_id = excluded.paddle_customer_id, plan = excluded.plan, billing_period = excluded.billing_period, status = excluded.status,
+    period_ends_at = excluded.period_ends_at, scheduled_change = excluded.scheduled_change, updated_at = excluded.updated_at`)
+    .run(studioId, sub.id, sub.customer_id || null, choice ? choice.split(':')[0] : null, choice ? choice.split(':')[1] : null, String(sub.status || ''),
+      (sub.current_billing_period && sub.current_billing_period.ends_at) || null,
+      sub.scheduled_change ? sub.scheduled_change.action + ' ' + (sub.scheduled_change.effective_at || '') : null, new Date().toISOString());
+}
+
+/**
+ * Switches a paying studio to another plan or billing period, prorated at once (Paddle charges or credits the difference).
+ * Founding can only be bought new, while spots are left.
+ */
+async function changePlan(db, cfg, fetchImpl, studio, choice) {
+  const st = status(db, cfg, studio);
+  if (!st.live) throw new Error('This studio has no plan to change yet.');
+  if (!CHOICE.test(choice || '') || !cfg.prices[choice] || choice.startsWith('founding')) throw new Error('That plan isn\'t available.');
+  if (st.sub.plan + ':' + st.sub.billing_period === choice) throw new Error('That\'s already this studio\'s plan.');
+  await api(cfg, fetchImpl, 'PATCH', '/subscriptions/' + st.sub.paddle_subscription_id, {
+    items: [{ price_id: cfg.prices[choice], quantity: 1 }], proration_billing_mode: 'prorated_immediately'
+  });
+  save(db, cfg, studio.id, await api(cfg, fetchImpl, 'GET', '/subscriptions/' + st.sub.paddle_subscription_id));
+  return PLANS[choice.split(':')[0]].name;
 }
 
 /** Checks a webhook's Paddle-Signature header ("ts=...;h1=...", maybe several h1 while a secret is rotated). */
@@ -115,14 +183,7 @@ async function handle(db, cfg, fetchImpl, evt) {
   if (!studioId && d.custom_data && /^\d+$/.test(String(d.custom_data.studio_id || ''))) studioId = Number(d.custom_data.studio_id);
   if (!studioId || !db.prepare('SELECT 1 FROM studios WHERE id = ?').get(studioId)) return 'no studio';
   const sub = await api(cfg, fetchImpl, 'GET', '/subscriptions/' + subId);         // the current state, whatever the event order
-  const item = (sub.items || []).find((i) => i.price && planOfPrice(cfg, i.price.id));
-  db.prepare(`INSERT INTO subscriptions (studio_id, paddle_subscription_id, paddle_customer_id, plan, status, period_ends_at, scheduled_change, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(studio_id) DO UPDATE SET paddle_subscription_id = excluded.paddle_subscription_id,
-    paddle_customer_id = excluded.paddle_customer_id, plan = excluded.plan, status = excluded.status, period_ends_at = excluded.period_ends_at,
-    scheduled_change = excluded.scheduled_change, updated_at = excluded.updated_at`)
-    .run(studioId, sub.id, sub.customer_id || null, item ? planOfPrice(cfg, item.price.id) : null, String(sub.status || ''),
-      (sub.current_billing_period && sub.current_billing_period.ends_at) || null,
-      sub.scheduled_change ? sub.scheduled_change.action + ' ' + (sub.scheduled_change.effective_at || '') : null, new Date().toISOString());
+  save(db, cfg, studioId, sub);
   return 'saved ' + sub.status;
 }
 
@@ -136,4 +197,4 @@ async function portalUrl(db, cfg, fetchImpl, studio) {
   return url;
 }
 
-module.exports = { PLANS, FOUNDING_SPOTS, config, ready, status, startCheckout, verify, handle, portalUrl, planOfPrice };
+module.exports = { PLANS, FREE_LIMITS, FOUNDING_SPOTS, config, ready, status, blocks, startCheckout, changePlan, verify, handle, portalUrl, choiceOfPrice };

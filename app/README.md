@@ -139,7 +139,7 @@ another's games, revenue, imports, team, payouts or statements by changing numbe
 ## Paid plans (Paddle)
 
 Paddle is the merchant of record: it takes the payment, charges and pays the VAT, and sends the invoice. Two plans:
-**Founding** (€99 a year, locked for life, for the first 10 studios) and **Monthly** (€19 a month). The studio's owner
+**Founding** (€99 a year, locked for life, for the first 10 studios: everything in Studio), **Indie** (€19 a month or €190 a year: 1 game, 2 logins), **Studio** (€39 / €390: up to 5 games, 10 logins) and **Publisher** (€99 / €990: unlimited games and logins, with a safety ceiling of 100 and 50; priority support). A plan's limits only stop a studio adding games or people; nothing is removed. Owners change plan in the panel (prorated at once by Paddle). The studio's owner
 chooses one in the *Plan* panel on the Studio page and manages it (invoices, card, cancelling) in Paddle's portal
 through *Manage billing*. Editors and viewers see the plan but can't change it.
 
@@ -156,8 +156,9 @@ through *Manage billing*. Editors and viewers see the plan but can't change it.
 
 Setup (start in Paddle's **sandbox**, where test cards work, then repeat in the live account):
 
-1. In Paddle: *Catalog > Products*: a product "Dioba Sync" with two prices: €99 every year (founding) and €19 every
-   month. Copy each price's ID (`pri_...`).
+1. In Paddle: *Catalog > Products*: a product "Dioba Sync" with seven prices: Founding €99/year; Indie €19/month and
+   €190/year; Studio €39/month and €390/year; Publisher €99/month and €990/year. Copy each price's ID (`pri_...`) into the
+   matching `PADDLE_PRICE_*` line.
 2. *Checkout > Checkout settings*: set the default payment link to `https://dioba.app/studio/billing/pay`, and add
    dioba.app as an approved domain if Paddle asks.
 3. *Developer tools > Authentication*: an **API key** (`pdl_sdbx_apikey_...`) with permissions to write transactions, read

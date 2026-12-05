@@ -20,7 +20,8 @@ const secret = secretLib.loadSecret(path.join(tmp, 'secret.key'));
 const db = open(path.join(tmp, 'b.db'));
 const SECRET = 'pdl_ntfset_' + 'x'.repeat(26);
 const pcfg = { sandbox: true, apiBase: 'https://sandbox-api.paddle.com', apiKey: 'pdl_sdbx_apikey_test', clientToken: 'test_' + 'a'.repeat(27),
-  webhookSecret: SECRET, prices: { founding: 'pri_founding', monthly: 'pri_monthly' }, required: false };
+  webhookSecret: SECRET, required: false, prices: { 'founding:yearly': 'pri_founding', 'indie:monthly': 'pri_indie_m', 'indie:yearly': 'pri_indie_y',
+    'studio:monthly': 'pri_studio_m', 'studio:yearly': 'pri_studio_y', 'publisher:monthly': 'pri_pub_m', 'publisher:yearly': 'pri_pub_y' } };
 
 // The fake Paddle API
 const calls = [];
@@ -33,6 +34,7 @@ async function fakePaddle(url, o = {}) {
   if (apiDown) return { ok: false, status: 503, json: async () => ({ error: { detail: 'down' } }) };
   if (o.method === 'POST' && u.pathname === '/transactions') return ok({ id: 'txn_' + calls.length + 'abc', checkout: { url: body.checkout.url + '?_ptxn=txn_' + calls.length + 'abc' } });
   const sm = u.pathname.match(/^\/subscriptions\/(sub_\w+)$/);
+  if (sm && subs[sm[1]] && o.method === 'PATCH') { subs[sm[1]] = Object.assign({}, subs[sm[1]], { items: [{ price: { id: body.items[0].price_id } }] }); return ok(subs[sm[1]]); }
   if (sm && subs[sm[1]]) return ok(subs[sm[1]]);
   if (/^\/customers\/ctm_\w+\/portal-sessions$/.test(u.pathname)) return ok({ urls: { general: { overview: 'https://sandbox-customer-portal.paddle.com/cpl_123' } } });
   return { ok: false, status: 404, json: async () => ({ error: { detail: 'not found' } }) };
@@ -86,25 +88,26 @@ test('a beta studio is free; the owner sees both plans, an editor sees them with
   owner = await login(A); editor = await login(A, edId);
   const h = (await req('GET', '/studio/', { cookie: owner.cookie })).body;
   assert.match(h, /id="plan"/); assert.match(h, /is in the free beta/);
-  assert.match(h, /Founding<\/b><div class="price">€99 a year/); assert.match(h, /10 of 10 spots left/); assert.match(h, /€19 a month/);
-  assert.strictEqual((h.match(/action="\/studio\/billing\/checkout"/g) || []).length, 2);
+  for (const t of ['<b>Founding</b>', '10 of 10 spots left', '<b>Indie</b>', '<b>Studio</b>', '<b>Publisher</b>', '€19 a month', '€190 a year', '€39 a month', '€390 a year', '€99 a month', '€990 a year', '€99 a year']) assert.ok(h.includes(t), t);
+  assert.strictEqual((h.match(/action="\/studio\/billing\/checkout"/g) || []).length, 7);   // a button per plan and period
+  assert.match(h, /This studio has 1 of 20 games and 2 of 10 logins\./);
   const e = (await req('GET', '/studio/', { cookie: editor.cookie })).body;
   assert.doesNotMatch(e, /action="\/studio\/billing\/checkout"/); assert.match(e, /Only the studio's owner can choose a plan/);
-  const r = await req('POST', '/studio/billing/checkout', { cookie: editor.cookie, form: { csrf: editor.csrf, plan: 'founding' } });
+  const r = await req('POST', '/studio/billing/checkout', { cookie: editor.cookie, form: { csrf: editor.csrf, choice: 'founding:yearly' } });
   assert.match(msg(r), /Only the owner of Moth Games/);
 });
 
 test('choosing a plan creates a Paddle transaction for its price and the studio, and goes to the pay page', async () => {
-  const r = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, plan: 'founding' } });
+  const r = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, choice: 'founding:yearly' } });
   assert.strictEqual(r.status, 303);
   assert.match(r.headers.location, /^http:\/\/localhost\/studio\/billing\/pay\?_ptxn=txn_\w+$/);
   const c = calls.find((x) => x.path === '/transactions');
   assert.deepStrictEqual(c.body.items, [{ price_id: 'pri_founding', quantity: 1 }]);
-  assert.deepStrictEqual(c.body.custom_data, { studio_id: String(A), plan: 'founding' });
+  assert.deepStrictEqual(c.body.custom_data, { studio_id: String(A), plan: 'founding', period: 'yearly' });
   assert.strictEqual(c.auth, 'Bearer pdl_sdbx_apikey_test');
   const txn = r.headers.location.split('_ptxn=')[1];
-  assert.deepStrictEqual({ ...db.prepare('SELECT studio_id, plan FROM checkouts WHERE transaction_id = ?').get(txn) }, { studio_id: A, plan: 'founding' });
-  const bad = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, plan: 'gold' } });
+  assert.deepStrictEqual({ ...db.prepare('SELECT studio_id, plan FROM checkouts WHERE transaction_id = ?').get(txn) }, { studio_id: A, plan: 'founding:yearly' });
+  const bad = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, choice: 'gold:monthly' } });
   assert.match(msg(bad), /isn't available/);
 });
 
@@ -130,7 +133,7 @@ test('webhooks need Paddle\'s signature, recent; a valid one activates the plan 
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM subscriptions').get().n, 0);
   assert.strictEqual((await webhook(evt)).status, 200);
   const s = db.prepare('SELECT * FROM subscriptions WHERE studio_id = ?').get(A);
-  assert.strictEqual(s.plan, 'founding'); assert.strictEqual(s.status, 'active'); assert.strictEqual(s.paddle_customer_id, 'ctm_moth');
+  assert.strictEqual(s.plan, 'founding'); assert.strictEqual(s.billing_period, 'yearly'); assert.strictEqual(s.status, 'active'); assert.strictEqual(s.paddle_customer_id, 'ctm_moth');
   const gets = calls.filter((c) => c.path === '/subscriptions/sub_moth1').length;
   assert.strictEqual((await webhook(evt)).status, 200);                                                    // the same event again
   assert.strictEqual(calls.filter((c) => c.path === '/subscriptions/sub_moth1').length, gets, 'a repeated event is handled once');
@@ -153,7 +156,7 @@ test('Manage billing opens Paddle\'s customer portal; only for the owner', async
   const r = await req('POST', '/studio/billing/portal', { cookie: owner.cookie, form: { csrf: owner.csrf } });
   assert.strictEqual(r.headers.location, 'https://sandbox-customer-portal.paddle.com/cpl_123');
   assert.match(msg(await req('POST', '/studio/billing/portal', { cookie: editor.cookie, form: { csrf: editor.csrf } })), /Only the owner/);
-  const again = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, plan: 'monthly' } });
+  const again = await req('POST', '/studio/billing/checkout', { cookie: owner.cookie, form: { csrf: owner.csrf, choice: 'indie:monthly' } });
   assert.match(msg(again), /already has a plan/);
 });
 
@@ -165,8 +168,45 @@ test('after 10 founding studios only the monthly plan is offered', async () => {
   const B = studios.addStudio(db, 'Late Games', 'hi@late.games');
   const b = await login(B);
   const h = (await req('GET', '/studio/', { cookie: b.cookie })).body;
-  assert.doesNotMatch(h, /Choose Founding/); assert.match(h, /Choose Monthly/);
-  assert.match(msg(await req('POST', '/studio/billing/checkout', { cookie: b.cookie, form: { csrf: b.csrf, plan: 'founding' } })), /founding spots are all taken/);
+  assert.doesNotMatch(h, /<b>Founding<\/b>/); assert.match(h, /<b>Indie<\/b>/);
+  assert.match(msg(await req('POST', '/studio/billing/checkout', { cookie: b.cookie, form: { csrf: b.csrf, choice: 'founding:yearly' } })), /founding spots are all taken/);
+});
+
+test('an Indie plan allows 1 game and 2 logins; more is refused, nothing is removed, and a bigger plan is suggested', async () => {
+  const D = studios.addStudio(db, 'Small Games', 'hi@small.games');
+  db.prepare("INSERT INTO subscriptions (studio_id, paddle_subscription_id, paddle_customer_id, plan, billing_period, status, updated_at) VALUES (?, 'sub_small', 'ctm_small', 'indie', 'monthly', 'active', 'x')").run(D);
+  subs.sub_small = { id: 'sub_small', status: 'active', customer_id: 'ctm_small', items: [{ price: { id: 'pri_indie_m' } }], current_billing_period: { ends_at: '2027-01-06T10:00:00Z' } };
+  const d = await login(D);
+  let r = await req('POST', '/studio/games/add', { cookie: d.cookie, form: { csrf: d.csrf, name: 'Second game' } });
+  assert.match(msg(r), /The Indie plan includes 1 game\. The Studio plan allows more/);
+  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM games WHERE studio_id = ?').get(D).n, 1);
+  r = await req('POST', '/studio/people/invite', { cookie: d.cookie, form: { csrf: d.csrf, email: 'two@small.games', role: 'editor' } });
+  assert.match(msg(r), /Invited/);
+  r = await req('POST', '/studio/people/invite', { cookie: d.cookie, form: { csrf: d.csrf, email: 'three@small.games', role: 'viewer' } });
+  assert.match(msg(r), /The Indie plan includes 2 logins/);
+  const h = (await req('GET', '/studio/', { cookie: d.cookie })).body;
+  assert.match(h, /<b>Indie plan<\/b> · €19 a month/); assert.match(h, /1 of 1 games and 2 of 2 logins its plan includes/);
+  assert.match(h, /Change plan/); assert.doesNotMatch(h, /<b>Founding<\/b>/);       // founding is only bought new
+  assert.match(h, /€19 a month · <b>your plan<\/b>/);
+});
+
+test('changing plan updates the Paddle subscription, prorated at once, and the new limits apply straight away', async () => {
+  const D = db.prepare("SELECT id FROM studios WHERE email = 'hi@small.games'").get().id;
+  const d = await login(D);
+  let r = await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice: 'studio:yearly' } });
+  assert.match(msg(r), /Changed to the Studio plan/);
+  const patch = calls.filter((c) => c.method === 'PATCH').pop();
+  assert.strictEqual(patch.path, '/subscriptions/sub_small');
+  assert.deepStrictEqual(patch.body, { items: [{ price_id: 'pri_studio_y', quantity: 1 }], proration_billing_mode: 'prorated_immediately' });
+  assert.deepStrictEqual({ ...db.prepare('SELECT plan, billing_period FROM subscriptions WHERE studio_id = ?').get(D) }, { plan: 'studio', billing_period: 'yearly' });
+  r = await req('POST', '/studio/games/add', { cookie: d.cookie, form: { csrf: d.csrf, name: 'Second game' } });
+  assert.doesNotMatch(msg(r), /err=/);
+  for (const [choice, re] of [['studio:yearly', /already this studio's plan/], ['founding:yearly', /isn't available/], ['gold:yearly', /isn't available/]]) {
+    assert.match(msg(await req('POST', '/studio/billing/change', { cookie: d.cookie, form: { csrf: d.csrf, choice } })), re, choice);
+  }
+  const ed = db.prepare("SELECT id FROM studio_people WHERE email = 'two@small.games'").get().id;
+  const e = await login(D, ed);
+  assert.match(msg(await req('POST', '/studio/billing/change', { cookie: e.cookie, form: { csrf: e.csrf, choice: 'publisher:monthly' } })), /Only the owner/);
 });
 
 test('once plans are required, a studio without one is read-only, but its owner can still choose a plan', async () => {
@@ -183,7 +223,7 @@ test('once plans are required, a studio without one is read-only, but its owner 
   const g = db.prepare('SELECT id FROM games WHERE studio_id = ?').get(C).id;
   const r = await req('POST', '/studio/games/' + g + '/revenue/add', { cookie: c.cookie, form: { csrf: c.csrf, month: '2026-08', amount: '10' } });
   assert.match(msg(r), /read-only until it has a plan/);
-  assert.match((await req('POST', '/studio/billing/checkout', { cookie: c.cookie, form: { csrf: c.csrf, plan: 'monthly' } })).headers.location, /\/studio\/billing\/pay\?_ptxn=txn_/);
+  assert.match((await req('POST', '/studio/billing/checkout', { cookie: c.cookie, form: { csrf: c.csrf, choice: 'indie:monthly' } })).headers.location, /\/studio\/billing\/pay\?_ptxn=txn_/);
   // A free beta studio and a paying studio are unaffected
   assert.doesNotMatch((await req('GET', '/studio/', { cookie: (await login(A)).cookie })).body, /class="locked-bar"/);
   // A cancelled plan locks it again

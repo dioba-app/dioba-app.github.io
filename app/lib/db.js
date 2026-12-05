@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (     -- a studio's paid plan, as Paddl
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
   paddle_subscription_id TEXT NOT NULL UNIQUE,
   paddle_customer_id TEXT,
-  plan TEXT,                                 -- founding or monthly
+  plan TEXT,                                 -- founding, indie, studio or publisher
+  billing_period TEXT,                       -- monthly or yearly
   status TEXT NOT NULL,                      -- active, trialing, past_due, paused, canceled
   period_ends_at TEXT,
   scheduled_change TEXT,                     -- e.g. "cancel 2027-12-01T00:00:00Z"
@@ -228,6 +229,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 9: four plan tiers, paid monthly or yearly
+  if (!columns(db, 'subscriptions').includes('billing_period')) db.exec('ALTER TABLE subscriptions ADD COLUMN billing_period TEXT');
   // Release 8: paid plans. Every studio that exists now is a beta studio, free for good unless changed.
   if (!columns(db, 'studios').includes('free')) db.exec('ALTER TABLE studios ADD COLUMN free INTEGER NOT NULL DEFAULT 1');
   // Release 7: several people per studio, each with their own login and role. Every studio's own email is its owner.

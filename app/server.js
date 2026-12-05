@@ -136,6 +136,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
       games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id),
       billing: paddle.status(db, pay, studio), plans: paddle.PLANS,
+      usage: { games: games.list(db, studio.id).length, logins: people.list(db, studio.id).length },
       people: people.list(db, studio.id), roles: people.ROLES
     }));
   }
@@ -387,13 +388,19 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
       }
       // Plans: only the owner buys or manages one, and can, even while the studio is read-only without a plan
-      if (p === '/studio/billing/checkout' || p === '/studio/billing/portal') {
+      if (p === '/studio/billing/checkout' || p === '/studio/billing/portal' || p === '/studio/billing/change') {
         if (studio.realRole !== 'owner') return flash(res, 'Only the owner of ' + studio.name + ' can choose or change its plan.', true);
         if (studio.demo_until) return flash(res, 'The demo can\'t buy a plan.', true);
         try {
           if (p === '/studio/billing/portal') return redirect(res, await paddle.portalUrl(db, pay, payFetch, studio));
-          const url = await paddle.startCheckout(db, pay, payFetch, studio, String(f.plan || ''), config.baseUrl);
-          log_(null, 'Checkout started', paddle.PLANS[f.plan].name + ' plan');
+          const choice = String(f.choice || '');
+          if (p === '/studio/billing/change') {
+            const name = await paddle.changePlan(db, pay, payFetch, studio, choice);
+            log_(null, 'Plan changed', name + ', ' + choice.split(':')[1]);
+            return flash(res, 'Changed to the ' + name + ' plan. Paddle charges or credits the difference and emails you the invoice.');
+          }
+          const url = await paddle.startCheckout(db, pay, payFetch, studio, choice, config.baseUrl);
+          log_(null, 'Checkout started', paddle.PLANS[choice.split(':')[0]].name + ' plan, ' + choice.split(':')[1]);
           return redirect(res, url);
         } catch (e) { log.error('Paddle: ' + e.message); return flash(res, e.message, true); }
       }
@@ -402,6 +409,10 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       if (!people.can(studio.role, 'change')) return flash(res, 'You can see everything in ' + studio.name + ', but only its editors and owner can change things.', true);
       if ((p === '/studio/delete' || p.startsWith('/studio/people/')) && !people.can(studio.role, 'manage')) {
         return flash(res, 'Only the owner of ' + studio.name + ' can do that.', true);
+      }
+      if (p === '/studio/people/invite' && !studio.demo_until) {
+        const over = paddle.blocks(db, pay, studio, 'logins');
+        if (over) return flash(res, over, true);
       }
       if (p === '/studio/people/invite') {
         if (studio.demo_until) return flash(res, 'The demo can\'t invite people. With your own account, you can invite editors and viewers here.', true);
@@ -458,6 +469,8 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         return flash(res, 'Saved.');
       }
       if (p === '/studio/games/add') {
+        const over = paddle.blocks(db, pay, studio, 'games');
+        if (over) return flash(res, over, true);
         let id;
         try { id = games.add(db, studio.id, f.name); } catch (e) { return flash(res, e.message, true); }
         log_(id, 'Game added', String(f.name).trim().slice(0, 80));
