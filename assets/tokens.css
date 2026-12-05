@@ -48,7 +48,7 @@
   --width: 70rem;
 
   /* Shape: soft cards, pill buttons */
-  --r-sm: 8px; --r-md: 999px; --r-lg: 14px; --r-xl: 20px;
+  --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px; --r-pill: 999px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -86,7 +86,7 @@ a:hover { color: var(--accent-text); }
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
   min-height: 46px; padding: 0 var(--s-5);
   font: 600 0.95rem/1 var(--body); text-decoration: none; cursor: pointer;
-  border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--ink);
   transition: background-color 120ms, border-color 120ms, color 120ms;
 }
 .btn:hover { background: var(--surface); border-color: var(--ink-soft); color: var(--ink); }

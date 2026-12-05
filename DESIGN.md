@@ -61,7 +61,7 @@ Two giant words, "FAIR" (ink) and "SHARE" (caramel), across the top. The 3D payo
 
 ## Shape and depth
 
-- Radius: `--r-sm` 8px (inputs), `--r-md` pill (buttons), `--r-lg` 14px (cards), `--r-xl` 20px (panels, plans). `.btn-circle` is a 46px round arrow button next to a main CTA.
+- Radius: `--r-sm` 8px (inputs), `--r-md` 10px (small boxes), `--r-pill` (buttons), `--r-lg` 14px (cards), `--r-xl` 20px (panels, plans). `.btn-circle` is a 46px round arrow button next to a main CTA.
 - Depth comes from the surface/paper contrast and 1px borders. One soft shadow is allowed, on the hero product panel only.
 
 ## Components

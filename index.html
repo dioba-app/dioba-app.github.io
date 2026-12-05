@@ -59,7 +59,7 @@
   .months button[aria-pressed="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--primary); transform-origin: left; transform: scaleX(0); }
   .ledger.playing .months button[aria-pressed="true"]::after { animation: tick var(--step, 1900ms) linear forwards; }
   @keyframes tick { to { transform: scaleX(1); } }
-  .play { display: inline-flex; align-items: center; gap: 6px; font: 600 0.85rem/1 var(--body); color: var(--ink-soft); background: none; border: 1px solid var(--line); border-radius: var(--r-md); min-height: 36px; padding: 0 12px; cursor: pointer; white-space: nowrap; }
+  .play { display: inline-flex; align-items: center; gap: 6px; font: 600 0.85rem/1 var(--body); color: var(--ink-soft); background: none; border: 1px solid var(--line); border-radius: var(--r-pill); min-height: 36px; padding: 0 12px; cursor: pointer; white-space: nowrap; }
   .play:hover { color: var(--ink); border-color: var(--ink-soft); }
 
   .ledger-stats { display: grid; grid-template-columns: 1fr 2fr; border-bottom: 1px solid var(--rule); }
