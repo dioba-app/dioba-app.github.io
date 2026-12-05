@@ -29,4 +29,4 @@ Dioba is made by an independent developer in Croatia. The name is the Croatian w
 ## Trust
 
 - [Security](https://dioba.app/security.html): how Dioba Sync keeps the Steam key and sales data safe (encrypted at rest, locked to Dioba's server address, one-button deletion).
-- [Privacy policy](https://dioba.app/privacy.html) and [terms](https://dioba.app/terms.html).
+- [Privacy policy](https://dioba.app/privacy.html), [terms](https://dioba.app/terms.html) and [refund policy](https://dioba.app/refunds.html) (any payment refunded in full if asked within 14 days; paid plans are sold through Paddle, the merchant of record).
