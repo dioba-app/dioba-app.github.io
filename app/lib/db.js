@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS studios (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
-  is_test INTEGER NOT NULL DEFAULT 0         -- 1 = a test account made on dioba.app/admin
+  is_test INTEGER NOT NULL DEFAULT 0,        -- 1 = a test account made on dioba.app/admin (demos too)
+  demo_until TEXT                            -- a public demo studio (lib/demo.js): deleted after this time
 );
 CREATE TABLE IF NOT EXISTS steam_keys (
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
@@ -195,6 +196,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 6 adds public demo studios
+  if (!columns(db, 'studios').includes('demo_until')) db.exec('ALTER TABLE studios ADD COLUMN demo_until TEXT');
   // Release 5 ends sessions that haven't been used for a week
   if (!columns(db, 'sessions').includes('seen_at')) db.exec('ALTER TABLE sessions ADD COLUMN seen_at TEXT');
   // Release 4 added test accounts

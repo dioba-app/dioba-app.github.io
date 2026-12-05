@@ -33,6 +33,7 @@ const imports = require('./lib/imports');
 const history = require('./lib/history');
 const emails = require('./lib/emails');
 const admin = require('./lib/admin');
+const demo = require('./lib/demo');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -54,7 +55,9 @@ function rateLimiter(limit, windowMs) {
 function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   const steamFetch = fetchJson || ((u) => steam.fetchJson(u));
   const send = mail || ((msg) => sendMail(config, msg));
-  const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3);
+  const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3), demoByIp = rateLimiter(5, 3600e3);
+  // Expired demo studios are deleted every hour (and whenever a new demo starts)
+  setInterval(() => { try { demo.cleanup(db); } catch (e) { log.error('Demo cleanup failed: ' + e.message); } }, 3600e3).unref();
   const syncing = new Set();
   const secure = String(config.baseUrl || '').startsWith('https://');
   // On HTTPS the cookie gets the __Host- prefix: browsers then only accept it over HTTPS, for this exact host, with
@@ -96,7 +99,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   };
   const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
   const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
-  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_test FROM studios WHERE id = ?').get(sess.studioId);
+  const studioOf = (sess) => db.prepare('SELECT id, name, email, is_test, demo_until FROM studios WHERE id = ?').get(sess.studioId);
   const notFound = (res, sess) => html(res, 404, pages.messagePage('Not found', 'That page isn\'t here.', ['Go to Dioba Sync', '/studio/'], sess ? { studio: studioOf(sess), csrf: sess.csrf } : {}));
 
   function startSync(studioId) {
@@ -231,6 +234,11 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (req.method === 'GET' || req.method === 'HEAD') {
         if (p === '/studio') return sess ? home(res, sess, url) : redirect(res, '/studio/login');
         if (p === '/studio/login') return sess ? redirect(res, '/studio/') : html(res, 200, pages.loginPage());
+        if (p === '/studio/demo') {
+          const current = sess && studioOf(sess);
+          if (current && current.demo_until) return redirect(res, '/studio/');
+          return html(res, 200, pages.demoPage({ loggedInAs: current ? current.name : null, hours: demo.DEMO_HOURS }));
+        }
         if (p === '/studio/auth') return html(res, 200, pages.confirmLoginPage(url.searchParams.get('token') || ''));
         const link = p.match(/^\/studio\/s\/([A-Za-z0-9_-]{1,100})$/);
         if (link) {      // a collaborator's private statements link: no login, the link itself is the key
@@ -288,10 +296,19 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         return html(res, 413, pages.messagePage('Too large', isUpload ? 'The file is larger than 5 MB. Export a shorter period.' : 'That was more than a form should send.'));
       }
 
+      if (p === '/studio/demo') {   // a new throwaway demo studio for this visitor
+        if (!demoByIp(ip(req))) return html(res, 429, pages.messagePage('Too many demos', 'You\'ve started several demos in the last hour. Use the one you have, or try again later.', ['Back to Dioba Sync', '/sync.html']));
+        let id;
+        try { id = demo.create(db); } catch (e) { log.error('Demo failed: ' + e.message); return html(res, 503, pages.messagePage('The demo is busy', e.message, ['Back to Dioba Sync', '/sync.html'])); }
+        const s = auth.consumeLogin(db, auth.linkFor(db, id, 5));
+        const g = games.list(db, id)[0];
+        return redirect(res, pages.gameUrl(g, '/payouts') + '?ok=' + encodeURIComponent('These are ' + g.name + '\'s payouts, worked out from its revenue and its team\'s deals. Open a month to see each person\'s statement.'),
+          { 'Set-Cookie': setCookie(s.cookie, demo.DEMO_HOURS * 3600) });
+      }
       if (p === '/studio/login') {
         const email = String(f.email || '').trim().toLowerCase().slice(0, 254);
         if (!loginByIp(ip(req)) || !loginByEmail(email)) return html(res, 429, pages.loginPage({ text: 'Too many login requests. Try again in an hour.', error: true }));
-        const t = auth.requestLogin(db, email);
+        const t = demo.isDemoEmail(email) ? null : auth.requestLogin(db, email);   // demo studios have no mailbox
         if (t) {   // unknown emails get the same page, so nobody can test which studios have accounts
           const link = config.baseUrl + '/studio/auth?token=' + t.token;
           try {
@@ -316,6 +333,18 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (p === '/studio/logout') {
         auth.logout(db, cookies(req)[COOKIE]);
         return redirect(res, '/studio/login', { 'Set-Cookie': setCookie('', 0) });
+      }
+      if (studio.demo_until && (p === '/studio/steam/key' || p === '/studio/sync')) {
+        return flash(res, 'The demo can\'t connect to Steam. With your own account, Dioba imports your Steam sales every day.', true);
+      }
+      if (p === '/studio/welcome') {   // the first-run step: name the first game and pick the currency
+        const first = games.list(db, studio.id)[0];
+        let name;
+        try { name = games.rename(db, first, f.name); } catch (e) { return flash(res, e.message, true); }
+        const cur = String(f.currency || '').trim().slice(0, 4);
+        if (cur) db.prepare('UPDATE studio_settings SET currency = ? WHERE studio_id = ?').run(cur, studio.id);
+        log_(first.id, 'Game named', name + (cur ? ', paid in ' + cur : ''));
+        return flash(res, 'Saved. Next: add ' + name + '\'s revenue: type a month, or import a sales report.', false, pages.gameUrl(first));
       }
       if (p === '/studio/steam/key') {
         const key = String(f.key || '').trim();
@@ -455,13 +484,15 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         if (sm[2] === 'send') {
           if (!f.confirm) return flash(res, 'Tick "I checked these amounts" first.', true, back);
           let r;
-          try { r = await payouts.sendMonth(db, secret, game, sm[1], { baseUrl: config.baseUrl, send, studio }); }
+          // A demo marks statements sent without emailing anyone
+          try { r = await payouts.sendMonth(db, secret, game, sm[1], { baseUrl: config.baseUrl, send: studio.demo_until ? async () => ({ demo: true }) : send, studio }); }
           catch (e) { return flash(res, e.message, true, back); }
           if (r.sent.length) log_(game.id, 'Statements sent for ' + payouts.monthLabel(sm[1]), r.sent.join(', '));
           const parts = [];
           if (r.sent.length) parts.push('Sent to ' + r.sent.join(', ') + '.');
           if (r.failed.length) parts.push('Couldn\'t email ' + r.failed.join(', ') + '; try again in a minute.');
           if (r.skipped.length) parts.push('No email for ' + r.skipped.join(', ') + '.');
+          if (studio.demo_until && r.sent.length) parts.push('(Demo: nothing was emailed. Open a person\'s private link on the Team page to see what they would get.)');
           return flash(res, parts.join(' ') || 'Nothing new to send.', !!r.failed.length || !r.sent.length, back);
         }
         let r;

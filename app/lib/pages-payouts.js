@@ -87,7 +87,7 @@ function payoutsPage(d) {
       if (s) { sentN++; if (s.total_cents !== Math.round(m.payouts[j].total * 100)) changedN++; if (s.paid_at) paidN++; }
     });
     const state = changedN ? '<span class="pill warn">' + changedN + ' changed</span>' : sentN ? '<span class="pill ok">' + sentN + ' sent' + (paidN ? ', ' + paidN + ' paid' : '') + '</span>' : '<span class="pill">Draft</span>';
-    return '<tr><td class="b">' + monthLabel(mr.month) + '</td><td>' + money(Math.round(m.revenue * 100), cur) + '</td><td>' + money(Math.round(m.recouped * 100), cur) + '</td><td>' + money(Math.round(m.leftToRecoup * 100), cur) + '</td>' +
+    return '<tr><td class="b"><a href="' + G('/payouts/' + mr.month) + '">' + monthLabel(mr.month) + '</a></td><td>' + money(Math.round(m.revenue * 100), cur) + '</td><td>' + money(Math.round(m.recouped * 100), cur) + '</td><td>' + money(Math.round(m.leftToRecoup * 100), cur) + '</td>' +
       m.payouts.map((p) => '<td>' + money(Math.round(p.total * 100), cur) + '</td>').join('') + '<td>' + money(Math.round(m.studio * 100), cur) + '</td>' +
       '<td>' + state + ' <a href="' + G('/payouts/' + mr.month) + '">' + (sentN && !changedN ? 'Open' : 'Review and send') + '</a></td></tr>';
   }).reverse().join('');

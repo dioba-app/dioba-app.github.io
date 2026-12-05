@@ -52,6 +52,12 @@ const STYLE = `
   .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--primary); }
   .pill { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); }
   .pill.ok { background: #E6F1F1; border-color: #BFDCDC; } .pill.warn { background: #FFF4E0; border-color: #F0D29B; }
+  .demo-bar { background: #FFF4E0; border: 1px solid #F0D29B; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); font-size: var(--t-small); }
+  .demo-bar a { font-weight: 600; }
+  .welcome { border-color: var(--primary); }
+  .welcome .row { align-items: flex-end; }
+  details.danger > summary { cursor: pointer; font-weight: 600; }
+  details.danger[open] > summary { margin-bottom: var(--s-3); }
   td select { min-height: 34px; }
   td input.m { width: 11rem; text-align: left; } td input.n { width: 8rem; text-align: left; }
   .total td { font-weight: 700; border-top: 2px solid var(--line); }
@@ -71,7 +77,7 @@ const STYLE = `
  */
 function layout(title, body, opts = {}) {
   const nav = opts.studio
-    ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
+    ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.demo_until ? '<span class="pill warn">Demo</span>' : opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
   let top = '';
@@ -84,7 +90,25 @@ function layout(title, body, opts = {}) {
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style></head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app">' + top + body + '</main></div></body></html>';
+    '<main class="app">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') + top + body + '</main></div></body></html>';
+}
+
+/** The bar on every page of a demo studio. */
+function demoBar(studio) {
+  const min = Math.max(0, Math.round((Date.parse(studio.demo_until) - Date.now()) / 60000));
+  return '<div class="demo-bar" role="note"><b>Demo studio.</b> Change anything: it\'s your own copy. Nothing is emailed, Steam can\'t be connected, and this demo is deleted ' +
+    (min >= 90 ? 'in about ' + Math.round(min / 60) + ' hours' : 'in ' + min + ' minutes') + '. <a href="/reserve.html">Want it for your game? Reserve a founding spot</a></div>';
+}
+
+/** /studio/demo: what the demo is, and the button that starts one (a POST, so links and crawlers never make demos). */
+function demoPage({ loggedInAs, hours }) {
+  return layout('Try the demo', '<div style="max-width:34rem"><h1 class="h1">Try Dioba Sync</h1>' +
+    '<p class="lead">Open a demo studio with a sample game already filled in: six months of revenue, an advance to recoup and three people with different deals.</p>' +
+    '<ul class="steps"><li>Change the revenue or a deal and watch every payout update.</li><li>Check a month and "send" its statements: nothing is emailed in the demo.</li>' +
+    '<li>Open a person\'s private link to see the statement page they would get.</li></ul>' +
+    '<p class="muted">The demo is yours alone, needs no sign-up, and is deleted after ' + Number(hours) + ' hours.' +
+    (loggedInAs ? ' Opening it logs you out of ' + esc(loggedInAs) + ' in this browser.' : '') + '</p>' +
+    '<form method="post" action="/studio/demo" style="margin-top:var(--s-5)"><button class="btn btn-primary" type="submit">Open the demo</button></form></div>');
 }
 
 function tabs(game, active) {
@@ -103,7 +127,7 @@ function loginPage(n) {
     '<p class="lead" style="margin-bottom:var(--s-5)">Enter your Dioba Sync account\'s email. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
     '<form method="post" action="/studio/login" class="panel"><label class="f">Email<input class="input" type="email" name="email" required autocomplete="email" maxlength="254"></label>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form>' +
-    '<p class="muted" style="margin-top:var(--s-4)">No account yet? Dioba Sync is in a small beta: <a href="/reserve.html">reserve a founding spot</a>.</p></div>');
+    '<p class="muted" style="margin-top:var(--s-4)">No account yet? Dioba Sync is in a small beta: <a href="/reserve.html">reserve a founding spot</a>, or <a href="/studio/demo">try the demo</a> with sample data.</p></div>');
 }
 
 function checkEmailPage() {
@@ -139,6 +163,9 @@ function homePage(d) {
       '<div class="row"><form method="post" action="/studio/sync">' + hidden(csrf) + '<button class="btn btn-primary btn-sm" type="submit"' + (syncing ? ' disabled' : '') + '>' + (syncing ? 'Syncing…' : 'Sync now') + '</button></form>' +
       '<details><summary class="muted" style="cursor:pointer;padding:8px 0">Replace the key</summary>' + keyForm(csrf, serverIp, true) + '</details></div>' +
       '<p class="muted" style="margin-top:var(--s-3)">Dioba also syncs every morning by itself. No Steam key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
+  } else if (studio.demo_until) {
+    steamPanel = '<h2>Steam</h2><p>With your own account you connect Steam once, with a read-only key that only works from Dioba\'s server, and Dioba imports your sales every morning.</p>' +
+      '<p class="muted">The demo uses typed revenue instead. Each game\'s Revenue page can also import a sales report from any store as a CSV file. <a href="/security.html">How Dioba protects the key</a></p>';
   } else {
     steamPanel = '<h2>Connect Steam</h2>' + keyForm(csrf, serverIp, false) +
       '<p class="muted" style="margin-top:var(--s-3)">Rather not share a key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
@@ -151,12 +178,19 @@ function homePage(d) {
   // Getting started: shown until the first statements are sent
   const p = d.progress || {}, first = games[0];
   const step = (done, text) => '<li class="' + (done ? 'done' : '') + '"><span class="tick" aria-hidden="true">' + (done ? '✓' : '') + '</span><span>' + text + (done ? ' <span class="sr">(done)</span>' : '') + '</span></li>';
-  const start = p.sent ? '' : '<section class="panel start"><h2>Getting started</h2><ol class="checklist">' +
+  // A brand-new studio first names its game (it starts as "My game") and picks its currency
+  const fresh = !studio.demo_until && games.length === 1 && first.name === 'My game' && !p.revenue && !p.team && !p.sent;
+  const welcome = !fresh ? '' : '<section class="panel welcome"><h2>Welcome to Dioba Sync</h2><p class="muted">First, the game whose revenue you share. You can add more games later.</p>' +
+    '<form method="post" action="/studio/welcome" class="row">' + hidden(csrf) +
+    '<label class="f">Game name<input class="input" name="name" required maxlength="80" placeholder="e.g. Moonlit Harbor" autofocus style="width:16rem;max-width:100%"></label>' +
+    '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label>' +
+    '<button class="btn btn-primary" type="submit">Continue</button></form></section>';
+  const start = p.sent ? '' : welcome + '<section class="panel start"><h2>Getting started</h2><ol class="checklist">' +
     step(p.revenue, 'Add revenue: <a href="' + gameUrl(first) + '">type a month, import a sales report</a>, or connect Steam below') +
     step(p.team, 'Add the people you pay and their deal on the <a href="' + gameUrl(first, '/team') + '">Team</a> page') +
     step(false, 'Check a month on <a href="' + gameUrl(first, '/payouts') + '">Payouts and statements</a> and send the statements') +
     '</ol></section>';
-  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.email) + '</p>' + notice(d.notice) + start +
+  return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">' + (studio.demo_until ? 'A demo studio with a sample game' : 'Logged in as ' + esc(studio.email)) + '</p>' + notice(d.notice) + start +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
     '<section class="panel"><h2>Games</h2><div class="wrap"><table><tr><th>Game</th><th class="l">Steam apps</th><th></th></tr>' + gameRows + '</table></div>' +
     (several && games.some((g) => !g.apps) ? '<p class="muted" style="margin-top:var(--s-3)">With several games, give each one its Steam app IDs (on its Revenue page), or every game counts all your Steam sales.</p>' : '') +
@@ -166,8 +200,8 @@ function homePage(d) {
     '<div class="grid" style="margin-top:0"><section class="panel"><h2>Studio settings</h2><form method="post" action="/studio/currency" class="row">' + hidden(csrf) +
     '<label class="f">Currency you pay in<input class="input" name="currency" value="' + esc(currency) + '" maxlength="4" style="width:5rem"></label><button class="btn btn-sm" type="submit">Save</button></form></section>' +
     '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section></div>' +
-    '<section class="panel danger" style="margin-top:var(--s-6)"><h2>Delete everything</h2><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
-    '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></section>',
+    '<details class="panel danger" style="margin-top:var(--s-6)"><summary>Delete everything</summary><p class="muted">Deletes your account, your Steam key, every game and all sales, teams, statements and history from Dioba. This can\'t be undone. You can also revoke the key in Steamworks.</p>' +
+    '<form method="post" action="/studio/delete" class="row">' + hidden(csrf) + '<label class="f">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off" style="width:10rem"></label><button class="btn btn-danger btn-sm" type="submit">Delete everything</button></form></details>',
   { studio, csrf, games, home: true });
 }
 
@@ -304,4 +338,4 @@ function historyPage(d) {
   { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
