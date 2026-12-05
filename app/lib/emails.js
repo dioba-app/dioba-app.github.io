@@ -56,6 +56,23 @@ function login({ email, link }) {
   return { subject, text, html };
 }
 
+/** The sign-up confirmation: the link creates the studio's account and logs them in. */
+function signup({ email, studio, link }) {
+  const subject = 'Confirm your Dioba Sync account';
+  const text = 'Welcome to Dioba Sync\n\nOpen this link to create the account for ' + studio + ' (' + email + ') and log in:\n' + link +
+    '\n\nThe link works once, for 60 minutes. If you didn\'t sign up, ignore this email: no account is made without the link.' +
+    '\n\nDioba Sync is in an early beta: expect bugs, and check every amount yourself before you pay anyone. Found a problem? Reply to this email.\n\nDioba · dioba.app';
+  const html = frame({
+    title: subject, preheader: 'One click to create your Dioba Sync account. The link works once, for 60 minutes.',
+    body: h1('Welcome to Dioba Sync') + p('Press the button to create the account for <b style="color:' + C.ink + '">' + esc(studio) + '</b> (' + esc(email) + ') and log in.') +
+      button(link, 'Create my account') +
+      p('The link works once, for 60 minutes. If you didn\'t sign up, ignore this email: no account is made without the link.') +
+      p('<b style="color:' + C.ink + '">Early beta:</b> Dioba Sync is brand new, so expect bugs. Check every amount yourself before you pay anyone, and reply to this email if something looks wrong.') + fallback(link),
+    footer: 'You got this because someone signed up for Dioba Sync with this address.<br>' + dioFooter
+  });
+  return { subject, text, html };
+}
+
 /** The beta invite an admin sends when adding an account. */
 function invite({ studio, link, hours }) {
   const subject = 'You\'re in: your Dioba Sync beta account';
@@ -159,4 +176,4 @@ function paid({ studio, member, game, month, total, currency, date, method, link
   return { subject, text, html };
 }
 
-module.exports = { login, invite, memberInvite, statement, paid, frame };
+module.exports = { login, signup, invite, memberInvite, statement, paid, frame };

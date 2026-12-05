@@ -54,6 +54,12 @@ const STYLE = `
   .pill.ok { background: #E6F1F1; border-color: #BFDCDC; } .pill.warn { background: #FFF4E0; border-color: #F0D29B; }
   .demo-bar { background: #FFF4E0; border: 1px solid #F0D29B; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); font-size: var(--t-small); }
   .demo-bar a { font-weight: 600; }
+  .beta-bar { background: #FBEDEB; border: 1px solid #E8C3BD; border-radius: var(--r-md); padding: var(--s-3) var(--s-4); margin: 0 0 var(--s-5); font-size: var(--t-small); }
+  .beta-bar b { color: var(--error); }
+  .beta-warning { background: #FBEDEB; border: 2px solid var(--error); border-radius: var(--r-lg); padding: var(--s-4) var(--s-5); margin: var(--s-5) 0; }
+  .beta-warning h2 { color: var(--error); margin: 0 0 var(--s-2); font-size: 1.2rem; }
+  .beta-warning p { margin: 0; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
   .welcome { border-color: var(--primary); margin-bottom: var(--s-5); }
   .welcome .row { align-items: flex-end; }
   details.danger > summary { cursor: pointer; font-weight: 600; }
@@ -148,9 +154,50 @@ function layout(title, body, opts = {}) {
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
     '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
+    (opts.studio && !opts.studio.demo_until && betaOn() ? betaBar() : '') +
     (opts.studio && opts.studio.locked ? '<div class="locked-bar" role="note"><b>' + esc(opts.studio.name) + ' is read-only</b> until it has a plan. Everything is still here. ' +
       (opts.studio.realRole === 'owner' ? '<a href="/studio/#plan">Choose a plan</a>' : 'Ask the studio\'s owner to choose one.') + '</div>' : '') + top +
     (opts.studio && opts.studio.role === 'viewer' && !(opts.studio.locked && opts.studio.realRole === 'owner') ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
+}
+
+/** The early-beta warning: on every logged-in page until the app has been tested with real data (DIOBA_BETA_NOTICE=0 hides it). */
+const betaOn = () => process.env.DIOBA_BETA_NOTICE !== '0';
+function betaBar() {
+  return '<div class="beta-bar" role="note"><b>Early beta: expect bugs.</b> This is the very first version of Dioba Sync, still being tested with real data. ' +
+    'Check every amount yourself before you pay anyone or send a statement, and keep your own records. Found a problem? <a href="mailto:hello@dioba.app">hello@dioba.app</a></div>';
+}
+
+/** /signup: create a studio's account (free during the beta). */
+function signupPage(n, o = {}) {
+  return layout('Sign up', '<div style="max-width:34rem"><h1 class="h1">Create your Dioba Sync account</h1>' +
+    (o.planName ? '<p class="notice">After signing up you go straight on to the ' + esc(o.planName) + ' plan.</p>' : '') +
+    (o.required ? '<p class="lead">Steam sales, revenue shares and every person\'s statement in one place. You choose a plan after you sign up.</p>'
+      : '<p class="lead">Free during the beta, with no card. Import your revenue, add the people you pay, and send each of them a statement.</p>') +
+    (betaOn() ? '<div class="beta-warning" role="note"><h2>Early beta: expect bugs.</h2><p>Dioba Sync is in its earliest version and is still being tested and fixed with real data. ' +
+      'Some things will break or show wrong numbers. Use it alongside your own records, check every amount before you pay anyone or send a statement, ' +
+      'and tell us what goes wrong at <a href="mailto:hello@dioba.app">hello@dioba.app</a>. Your data is safe to delete with one button at any time.</p></div>' : '') +
+    notice(n) +
+    '<form method="post" action="/signup" class="panel">' +
+    '<label class="f">Studio name<input class="input" name="studio_name" required maxlength="80" autocomplete="organization" value="' + esc(o.name || '') + '" placeholder="e.g. Moth Games"></label>' +
+    '<label class="f" style="margin-top:var(--s-3)">Your email<input class="input" type="email" name="email" required maxlength="254" autocomplete="email" value="' + esc(o.email || '') + '"></label>' +
+    '<div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>' +
+    (o.plan ? '<input type="hidden" name="plan" value="' + esc(o.plan) + '">' : '') +
+    '<p class="muted" style="margin:var(--s-3) 0 0">We email you a link to confirm; there\'s no password. By signing up you agree to the <a href="/terms.html">terms</a> and the <a href="/privacy.html">privacy policy</a>' +
+    (betaOn() ? ', and that this is an early beta' : '') + '.</p>' +
+    '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Create my account</button></p></form>' +
+    '<p class="muted" style="margin-top:var(--s-4)">Already have an account? <a href="/studio/login' + (o.plan ? '?plan=' + esc(o.plan) : '') + '">Log in</a>. Just looking? <a href="/studio/demo">Try the demo</a> with sample data.</p></div>');
+}
+
+function signupSentPage() {
+  return layout('Check your email', '<div style="max-width:32rem"><h1 class="h1">Check your email</h1>' +
+    '<p class="lead">We sent you a link. If you\'re new, it creates your account; if you already have one, it logs you in.</p>' +
+    '<p class="muted" style="margin-top:var(--s-4)">The link works once, for 60 minutes. Not there after a few minutes? Check spam, or email <a href="mailto:hello@dioba.app">hello@dioba.app</a>.</p></div>');
+}
+
+function confirmSignupPage(token) {
+  return layout('Sign up', '<div style="max-width:30rem"><h1 class="h1">Create your Dioba Sync account</h1>' +
+    '<form method="post" action="/signup/confirm" class="panel"><input type="hidden" name="token" value="' + esc(token) + '">' +
+    '<p>Press the button to create your account and log in.</p><button class="btn btn-primary" type="submit">Create my account</button></form></div>');
 }
 
 /** The bar on every page of a demo studio. */
@@ -181,13 +228,13 @@ function notice(n) {
   return '<p class="notice' + (n.error ? ' err' : '') + '" role="status">' + esc(n.text) + '</p>';
 }
 
-function loginPage(n, forPlan) {
+function loginPage(n, forPlan, planKey) {
   return layout('Log in', '<div style="max-width:30rem">' +
     '<h1 class="h1">Log in to Dioba Sync</h1>' + (forPlan ? '<p class="notice">Log in to choose the ' + esc(forPlan) + ' plan. You\'ll come straight back to it.</p>' : '') +
     '<p class="lead" style="margin-bottom:var(--s-5)">Enter your Dioba Sync account\'s email. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
     '<form method="post" action="/studio/login" class="panel"><label class="f">Email<input class="input" type="email" name="email" required autocomplete="email" maxlength="254"></label>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form>' +
-    '<p class="muted" style="margin-top:var(--s-4)">No account yet? Dioba Sync is in a small beta: <a href="/reserve.html">reserve a founding spot</a>, or <a href="/studio/demo">try the demo</a> with sample data.</p></div>');
+    '<p class="muted" style="margin-top:var(--s-4)">No account yet? <a href="/signup' + (planKey ? '?plan=' + esc(planKey) : '') + '">Create one</a>: it\'s free during the beta. Or <a href="/studio/demo">try the demo</a> with sample data.</p></div>');
 }
 
 function checkEmailPage() {
@@ -564,4 +611,4 @@ function historyPage(d) {
   { studio, csrf, games, game, tab: game ? 'history' : null, home: !game });
 }
 
-module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, demoPage, payPage, settingsPage, planChoicePage, planChangePage, openBillingPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };
+module.exports = { layout, notice, hidden, money, monthLabel, gameUrl, when, loginPage, signupPage, signupSentPage, confirmSignupPage, demoPage, payPage, settingsPage, planChoicePage, planChangePage, openBillingPage, checkEmailPage, confirmLoginPage, messagePage, homePage, gamePage, importPage, historyPage, esc };

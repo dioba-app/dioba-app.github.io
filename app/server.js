@@ -36,6 +36,7 @@ const admin = require('./lib/admin');
 const demo = require('./lib/demo');
 const people = require('./lib/people');
 const paddle = require('./lib/paddle');
+const signup = require('./lib/signup');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -258,8 +259,17 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (p === '/studio/login') {
           if (sess) return redirect(res, '/studio/');
           const plan = url.searchParams.get('plan');
-          return html(res, 200, pages.loginPage(null, paddle.isChoice(plan) ? paddle.PLANS[plan.split(':')[0]].name : null));
+          return html(res, 200, pages.loginPage(null, paddle.isChoice(plan) ? paddle.PLANS[plan.split(':')[0]].name : null, paddle.isChoice(plan) ? plan : null));
         }
+        // Self-serve sign-up (dioba.app/signup; nginx sends /signup and /signup/... here)
+        if (p === '/studio/signup') return redirect(res, '/signup' + url.search);
+        if (p === '/signup') {
+          const plan = paddle.isChoice(url.searchParams.get('plan')) ? url.searchParams.get('plan') : null;
+          if (sess) return redirect(res, plan ? '/studio/plans?choice=' + plan : '/studio/');
+          return html(res, 200, pages.signupPage(null, { plan, planName: plan ? paddle.PLANS[plan.split(':')[0]].name : null, required: !!pay.required }));
+        }
+        if (p === '/signup/sent') return html(res, 200, pages.signupSentPage());
+        if (p === '/signup/confirm') return html(res, 200, pages.confirmSignupPage(url.searchParams.get('token') || ''));
         // Where the website's plan buttons lead: log in if needed, then confirm the plan and go to Paddle's checkout
         if (p === '/studio/plans') {
           const choice = url.searchParams.get('choice') || '';
@@ -384,6 +394,27 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         const g = games.list(db, id)[0];
         return redirect(res, pages.gameUrl(g, '/payouts') + '?ok=' + encodeURIComponent('These are ' + g.name + '\'s payouts, worked out from its revenue and its team\'s deals. Open a month to see each person\'s statement.'),
           { 'Set-Cookie': setCookie(s.cookie, demo.DEMO_HOURS * 3600) });
+      }
+      if (p === '/signup') {
+        if (String(f.website || '')) return redirect(res, '/signup/sent');                 // the hidden field: only bots fill it in
+        const email = String(f.email || '').trim().toLowerCase().slice(0, 254);
+        const again = (text) => pages.signupPage({ text, error: true }, { name: f.studio_name, email, plan: paddle.isChoice(f.plan) ? f.plan : null, required: !!pay.required });
+        if (!loginByIp(ip(req)) || !loginByEmail(email)) return html(res, 429, again('Too many sign-up requests. Try again in an hour.'));
+        let r;
+        try { r = signup.start(db, f); } catch (e) { return html(res, 400, again(e.message)); }
+        try {
+          if (r.kind === 'login') await send(Object.assign({ to: r.email }, emails.login({ email: r.email, link: config.baseUrl + '/studio/auth?token=' + r.token })));
+          else await send(Object.assign({ to: r.email }, emails.signup({ email: r.email, studio: r.name, link: config.baseUrl + '/signup/confirm?token=' + r.token })));
+        } catch (e) { log.error('Sign-up email failed: ' + e.message); }
+        return redirect(res, '/signup/sent');                 // the same answer whether or not the address had an account
+      }
+      if (p === '/signup/confirm') {
+        let r;
+        try { r = signup.finish(db, String(f.token || '')); } catch (e) { log.error('Sign-up failed: ' + e.message); r = null; }
+        if (!r) return html(res, 400, pages.messagePage('That link has expired', 'Sign-up links work once, for 60 minutes. Sign up again to get a new one.', ['Sign up', '/signup']));
+        if (r.created) history.add(db, r.studioId, null, r.email, 'Account created', 'signed up on dioba.app');
+        const to = r.plan ? '/studio/plans?choice=' + r.plan : '/studio/';
+        return redirect(res, to, { 'Set-Cookie': secure ? [setCookie(r.cookie, auth.SESSION_DAYS * 86400), OLD_COOKIE] : setCookie(r.cookie, auth.SESSION_DAYS * 86400) });
       }
       if (p === '/studio/login') {
         const email = String(f.email || '').trim().toLowerCase().slice(0, 254);

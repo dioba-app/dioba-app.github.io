@@ -106,6 +106,15 @@ CREATE TABLE IF NOT EXISTS login_tokens (
   expires_at TEXT NOT NULL,
   used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS signup_tokens (    -- self-serve sign-ups waiting for their email to be confirmed (lib/signup.js)
+  token_hash TEXT PRIMARY KEY,               -- sha256 of the token in the emailed link
+  email TEXT NOT NULL,
+  studio_name TEXT NOT NULL,
+  plan TEXT,                                 -- the plan they were choosing, e.g. "indie:monthly", to go on to after
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   session_hash TEXT PRIMARY KEY,             -- sha256 of the cookie value
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,

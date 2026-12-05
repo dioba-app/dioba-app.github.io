@@ -41,7 +41,7 @@ test('nothing private is published', () => {
 
 test('every local file the pages load or link to is published', () => {
   const missing = [];
-  const dynamic = /^\/(studio|api|admin|stats)(\/|$)/;
+  const dynamic = /^\/(studio|api|admin|stats|signup)(\/|$)/;
   for (const f of published) {
     if (!/\.(html|css|js|webmanifest)$/.test(f)) continue;
     const text = fs.readFileSync(path.join(root, f), 'utf8');
