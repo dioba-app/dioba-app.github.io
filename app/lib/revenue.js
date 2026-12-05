@@ -66,8 +66,11 @@ function saveSettings(db, game, f) {
 function saveMonth(db, game, month, f) {
   if (!MONTH.test(String(month))) throw new Error('Unknown month.');
   const before = db.prepare('SELECT * FROM revenue_months WHERE game_id = ? AND month = ?').get(game.id, month) || {};
-  const next = { steam_cut_pct: num(f.steam_cut_pct, { min: 0, max: 100 }), usd_rate: num(f.usd_rate, { min: 0.0001, max: 100000 }),
-    other_cents: cents(f.other) ?? 0, override_cents: cents(f.override) };
+  // A field the form didn't send (e.g. Steam's cut when Steam isn't connected) keeps what the month had
+  const keep = (k, fn, col) => (f[k] === undefined ? (before[col] ?? (col === 'other_cents' ? 0 : null)) : fn(f[k]));
+  const next = { steam_cut_pct: keep('steam_cut_pct', (v) => num(v, { min: 0, max: 100 }), 'steam_cut_pct'),
+    usd_rate: keep('usd_rate', (v) => num(v, { min: 0.0001, max: 100000 }), 'usd_rate'),
+    other_cents: keep('other', (v) => cents(v) ?? 0, 'other_cents'), override_cents: keep('override', (v) => cents(v), 'override_cents') };
   db.prepare(`INSERT INTO revenue_months (game_id, studio_id, month, steam_cut_pct, usd_rate, other_cents, override_cents) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(game_id, month) DO UPDATE SET steam_cut_pct = excluded.steam_cut_pct, usd_rate = excluded.usd_rate,
     other_cents = excluded.other_cents, override_cents = excluded.override_cents`).run(

@@ -119,6 +119,26 @@ test('settings and a month override change the revenue', async () => {
   assert.match(decodeURIComponent(bad.headers.location), /err=/);
 });
 
+
+test('the Revenue page saves every month at once with one button, or nothing if one month is wrong', async () => {
+  const page = (await req('GET', GAME, { cookie })).body;
+  assert.strictEqual((page.match(/>Save revenue</g) || []).length, 1, 'one Save button');
+  assert.doesNotMatch(page, /action="[^"]*\/revenue\/\d{4}-\d{2}"/, 'no per-month forms');
+  assert.match(page, /name="other\.2026-08"/);
+  const months = [...new Set([...page.matchAll(/name="override\.(\d{4}-\d{2})"/g)].map((m) => m[1]))];
+  assert.ok(months.length >= 2, 'needs two months');
+  const [m1, m2] = months;
+  let r = await req('POST', GAME + '/revenue/save', { cookie, form: { csrf, ['override.' + m1]: '1234.50', ['other.' + m2]: 'abc' } });
+  assert.match(decodeURIComponent(r.headers.location), /Nothing was saved/);
+  r = await req('POST', GAME + '/revenue/save', { cookie, form: { csrf, ['override.' + m1]: '1234.50', ['other.' + m2]: '20' } });
+  assert.match(decodeURIComponent(r.headers.location), /ok=Saved 2 months\./);
+  const after = (await req('GET', GAME, { cookie })).body;
+  assert.match(after, new RegExp('name="override\\.' + m1 + '" inputmode="decimal" value="1234\\.50"'));
+  assert.match(after, new RegExp('name="other\\.' + m2 + '" inputmode="decimal" value="20\\.00"'));
+  r = await req('POST', GAME + '/revenue/save', { cookie, form: { csrf, ['override.' + m1]: '1234.50', ['other.' + m2]: '20' } });
+  assert.match(decodeURIComponent(r.headers.location), /Nothing to save/);
+});
+
 test('login links are rate limited', async () => {
   let last;
   for (let i = 0; i < 7; i++) last = await req('POST', '/studio/login', { form: { email: 'lead@moth.example' }, headers: { 'X-Real-IP': '9.9.9.9' } });

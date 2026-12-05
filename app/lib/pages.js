@@ -430,18 +430,18 @@ function gamePage(d) {
   const anyImports = revenue.some((r) => r.importCents);
   const thisMonth = new Date().toISOString().slice(0, 7);
   const lastMonth = (() => { const t = new Date(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() - 1); return t.toISOString().slice(0, 7); })();
+  const fid = 'revform';                                   // every month's inputs belong to this one form
   const revRows = revenue.map((r) => {
-    const fid = 'm' + r.month, label = monthLabel(r.month);
+    const label = monthLabel(r.month), n = (k) => k + '.' + r.month;
     return '<tr><td class="b">' + label + '</td>' +
       (steam ? '<td>' + usd(r.steamUsd) + '</td>' +
-        '<td><input form="' + fid + '" class="input s" name="steam_cut_pct" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + label + '"></td>' +
-        '<td><input form="' + fid + '" class="input s" name="usd_rate" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + label + '"></td>' +
+        '<td><input form="' + fid + '" class="input s" name="' + n('steam_cut_pct') + '" inputmode="decimal" value="' + (r.cutIsDefault ? '' : esc(r.cut)) + '" placeholder="' + esc(r.cut) + '" aria-label="Steam\'s cut % for ' + label + '"></td>' +
+        '<td><input form="' + fid + '" class="input s" name="' + n('usd_rate') + '" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + label + '"></td>' +
         '<td>' + money(r.steamPayoutCents, cur) + '</td>' : '') +
       (anyImports ? '<td>' + money(r.importCents, cur) + '</td>' : '') +
-      '<td><input form="' + fid + '" class="input" name="other" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + label + '"></td>' +
-      '<td><input form="' + fid + '" class="input" name="override" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + label + '"></td>' +
-      '<td class="b">' + money(r.receivedCents, cur) + '</td>' +
-      '<td><form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/' + r.month) + '">' + hidden(csrf) + '</form><button form="' + fid + '" class="btn btn-sm" type="submit">Save</button></td></tr>';
+      '<td><input form="' + fid + '" class="input" name="' + n('other') + '" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + label + '"></td>' +
+      '<td><input form="' + fid + '" class="input" name="' + n('override') + '" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + label + '"></td>' +
+      '<td class="b">' + money(r.receivedCents, cur) + '</td></tr>';
   }).join('');
 
   const importRows = imports.map((i) => '<tr><td class="b">' + esc(i.store) + '</td><td class="l">' + esc(i.file_name) + '</td><td>' + esc(i.first_month ? monthLabel(i.first_month) + (i.last_month !== i.first_month ? ' to ' + monthLabel(i.last_month) : '') : '') + '</td>' +
@@ -472,7 +472,7 @@ function gamePage(d) {
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Upload and check</button></p></form></section>';
 
   const head = '<tr><th>Month</th>' + (steam ? '<th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th>' : '') +
-    (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th><th></th></tr>';
+    (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th></tr>';
   const explain = steam
     ? 'Steam\'s net sales less Steam\'s cut, times the exchange rate, plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.'
     : 'Imported reports plus other stores, unless you type the amount that actually reached your bank; that amount is then used instead.';
@@ -481,7 +481,9 @@ function gamePage(d) {
     '<div class="grid">' + (steam ? settingsPanel + importPanel + '</div><div class="grid" style="margin-top:0">' + addMonth : addMonth + importPanel) + '</div>' +
     (imports.length ? '<h2>Imported reports</h2><div class="wrap" style="margin-bottom:var(--s-6)"><table><tr><th>Store</th><th class="l">File</th><th>Months</th><th>Total</th><th>Imported</th><th></th></tr>' + importRows + '</table></div>' : '') +
     '<h2>Revenue received</h2><p class="muted">' + explain + '</p>' +
-    (revenue.length ? '<div class="wrap"><table>' + head + revRows + '</table></div>'
+    (revenue.length ? '<form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/save') + '">' + hidden(csrf) + '</form>' +
+      '<div class="wrap"><table>' + head + revRows + '</table></div>' +
+      '<div class="savebar"><button form="' + fid + '" class="btn btn-primary" type="submit">Save revenue</button><span class="muted">Saves every month\'s changes at once. Leave a box empty to use what Dioba works out.</span></div>'
       : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam on the <a href="/studio/">Studio</a> page') + '.</p>') +
     (revenue.length ? '<div class="next-steps"><a class="btn btn-sm" href="' + gameUrl(game, '/team') + '">Next: the people you pay and their deal →</a><a class="btn btn-sm" href="' + gameUrl(game, '/payouts') + '">Payouts and statements →</a></div>' : '') +
     '<section class="panel edit-only" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +

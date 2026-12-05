@@ -543,6 +543,28 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         log_(game.id, 'Game deleted', game.name + ', with its team, statements and imports');
         return flash(res, 'Deleted ' + game.name + '.');
       }
+      // The Revenue page: every month's corrections, checked and saved together ("other.2026-08", "override.2026-08", ...)
+      if (rest === '/revenue/save') {
+        const FIELDS = ['steam_cut_pct', 'usd_rate', 'other', 'override'];
+        const months = [...new Set(Object.keys(f).map((k) => (k.match(/^(?:steam_cut_pct|usd_rate|other|override)\.(\d{4}-\d{2})$/) || [])[1]).filter(Boolean))].sort();
+        const changes = [];
+        try {
+          db.exec('BEGIN');
+          try {
+            for (const m of months) {
+              const row = {};
+              for (const k of FIELDS) if (f[k + '.' + m] !== undefined) row[k] = f[k + '.' + m];
+              let c;
+              try { c = revenue.saveMonth(db, game, m, row); } catch (e) { throw new Error(payouts.monthLabel(m) + ': ' + e.message); }
+              if (c) changes.push([m, c]);
+            }
+            db.exec('COMMIT');
+          } catch (e) { db.exec('ROLLBACK'); throw e; }
+        } catch (e) { return flash(res, e.message + ' Nothing was saved.', true, G()); }
+        for (const [m, c] of changes) log_(game.id, 'Revenue for ' + payouts.monthLabel(m) + ' changed', c);
+        return flash(res, !changes.length ? 'Nothing to save: nothing changed.'
+          : 'Saved ' + (changes.length === 1 ? payouts.monthLabel(changes[0][0]) : changes.length + ' months') + '.', false, G());
+      }
       if (rest === '/revenue/add') {
         let changed;
         try { changed = revenue.addMonth(db, game, f.month, f.amount); } catch (e) { return flash(res, e.message, true, G()); }
