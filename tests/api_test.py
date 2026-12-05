@@ -318,9 +318,38 @@ class ApiTest(unittest.TestCase):
 
     def test_21_passwords_hash_and_verify(self):
         h = dioba_api.hash_password('secret-password-1')
+        self.assertTrue(h.startswith('scrypt$32768$8$1$'))
         self.assertTrue(dioba_api.verify_password('secret-password-1', h))
         self.assertFalse(dioba_api.verify_password('secret-password-2', h))
         self.assertFalse(dioba_api.verify_password('x', 'garbage'))
+        self.assertFalse(dioba_api.needs_rehash(h))
+
+    def test_22_old_pbkdf2_password_still_works_and_is_upgraded(self):
+        import hashlib as hl
+        salt = b'0123456789abcdef'
+        old = 'pbkdf2_sha256$310000$%s$%s' % (base64.b64encode(salt).decode(),
+                                             base64.b64encode(hl.pbkdf2_hmac('sha256', b'old password 123', salt, 310000)).decode())
+        self.assertTrue(dioba_api.verify_password('old password 123', old))
+        self.assertTrue(dioba_api.needs_rehash(old))
+        self.app.store.set_setting('admin_password', old)
+        self.app.auth_cache.clear()
+        self.assertEqual(self.req('GET', '/admin', auth='admin:old password 123')[0], 200)
+        new = self.app.store.get_setting('admin_password')
+        self.assertTrue(new.startswith('scrypt$'))
+        self.assertTrue(dioba_api.verify_password('old password 123', new))
+        self.assertEqual(self.req('GET', '/admin', auth='admin:old password 123')[0], 200)
+        self.assertEqual(self.req('GET', '/admin', auth='admin:wrong password')[0], 401)
+
+    def test_23_form_token_changes_with_time_and_password(self):
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        tok = self.app.form_token()
+        now = int(time.time() // (self.app.TOKEN_HOURS * 3600))
+        self.assertTrue(self.app.form_token_ok(tok))
+        self.assertTrue(self.app.form_token_ok(self.app.form_token(now - 1)))        # a page left open still works
+        self.assertFalse(self.app.form_token_ok(self.app.form_token(now - 2)))       # an old one doesn't
+        self.assertFalse(self.app.form_token_ok(''))
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('a different password'))
+        self.assertFalse(self.app.form_token_ok(tok))                                # a new password retires old forms
 
 
     # ------------------------------------------------------------ Dioba Sync accounts (needs Node.js)

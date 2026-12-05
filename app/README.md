@@ -130,9 +130,23 @@ rate, first month and app IDs, correct any month (other stores, the amount actua
 The public page https://dioba.app/security.html explains all of this for studios.
 
 Security: login links work once for 15 minutes and are confirmed with a button (so email scanners can't use them);
-tokens and sessions are stored only as hashes; cookies are `HttpOnly`, `Secure`, `SameSite=Lax`; every form needs a
-CSRF token and must come from dioba.app; login requests are rate limited; unknown emails get the same answer as
-known ones.
+tokens and sessions are stored only as hashes; the cookie is `__Host-dioba_session` (`HttpOnly`, `Secure`,
+`SameSite=Lax`, `Path=/`); a session ends after 7 days without use and 30 days after login at the latest; every form
+needs a CSRF token and must come from dioba.app; login requests are rate limited (by the app and by nginx); unknown
+emails get the same answer as known ones. `tests/app_isolation.test.js` checks that one studio can't open or change
+another's games, revenue, imports, team, payouts or statements by changing numbers in an address.
+
+## Alerts and sandboxing
+
+- If a Dioba service fails (`dioba-studio`, `dioba-sync`, `dioba-backup`, `dioba-api`), `dioba-alert@.service`
+  emails hello@dioba.app (`ALERT_TO` in `/etc/dioba-app/app.env`) with its last log lines, through Resend.
+- Every morning `dioba-check.timer` checks that the certificate has more than 14 days left and the disk is under 85%
+  full, and emails if not. Try it: `systemctl start dioba-check` (logs: `journalctl -u dioba-check`); test email:
+  `sudo -u dioba-app env $(grep -v '^#' /etc/dioba-app/app.env | xargs) node /opt/dioba-app/alert.js test`.
+- Each service also gets a sandbox drop-in (`/etc/systemd/system/<unit>.d/hardening.conf`, from `app/systemd/`): no
+  root powers (the backup keeps only cross-owner file access), a system-call filter, network limited to IP and
+  local sockets, and private files by default. Check with `systemd-analyze security <unit>`. To undo one: delete its
+  `hardening.conf`, then `systemctl daemon-reload && systemctl restart <unit>`.
 
 ## Backups
 

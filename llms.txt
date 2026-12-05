@@ -1,10 +1,26 @@
 # Dioba
 
-> Dioba is a free revenue-share calculator for indie game teams. It splits a game's monthly revenue between team members (composers, artists, co-developers, publishers) by percentage, handles advance recoupment and payout caps, and creates a statement for each person.
+> Dioba is a free revenue-share calculator for indie game teams. It splits a game's monthly revenue between the people on the revenue share (composers, artists, co-developers, writers, publishers) by percentage, pays back an advance first if there is one, stops payouts at a cap, adds flat fees, and creates a clear monthly statement for each person. Dioba Sync, in free beta, does this automatically from Steam sales.
 
-- [Rev-share calculator](https://dioba.app/calculator/): free, runs in the browser, no account. Data stays on the user's device.
-- [How it works, with a worked example](https://dioba.app/): "from first euro" vs "after recoupment" shares, caps, and statements.
-- Google Sheet version: same rules as a spreadsheet for Google Sheets, Excel and LibreOffice.
-- [Dioba Sync](https://dioba.app/sync.html): a web app at dioba.app that imports Steam sales daily (other stores by CSV) and drafts each person's statement, with a private link for each collaborator. In free beta. The Steam key is encrypted and locked to Dioba's server.
+Dioba is made by an independent developer in Croatia. The name is the Croatian word for dividing something into shares. Contact: hello@dioba.app. Dioba calculates from the numbers and contract settings the studio enters; it is not legal, tax or financial advice.
 
-Made by a solo developer in Croatia. Contact: hello@dioba.app. Not legal, tax or financial advice.
+## Main pages
+
+- [Rev-share calculator](https://dioba.app/calculator/): free, runs in the browser, no account. Numbers are saved only in the user's own browser and never sent anywhere. Can import a store's sales report (CSV from Steam, itch.io, Epic, a console store or a publisher) and add it up per month; the file is read in the browser and not uploaded. Prints or saves a one-page PDF statement per person and month, and exports all payouts as CSV.
+- [Home: how it works](https://dioba.app/): a worked example of "from first euro" and "after recoupment" shares, caps and statements, plus pricing and FAQ.
+- [Dioba Sync](https://dioba.app/sync.html): a web app that imports Steam sales every day through Steam's Financial API (other stores by CSV import), works out each person's share per game and month, and emails each collaborator a private link to their statements once the studio approves them. Free during the beta; a paid plan comes later.
+- [Free Google Sheet](https://dioba.app/sheet.html): the same rules as a spreadsheet for Google Sheets, Excel and LibreOffice.
+- [Reserve a founding spot](https://dioba.app/reserve.html): join the Dioba Sync beta.
+
+## Key terms
+
+- From first euro: the person's percentage applies to all revenue received, from the first euro.
+- After recoupment: the percentage applies only after an advance (or the studio's own costs) has been paid back from revenue.
+- Cap: the most a person's revenue share can pay out in total; flat fees don't count toward it.
+- Flat pay: a fixed amount, one-time (paid upfront) or every month, on top of or instead of a share.
+- Revenue here means the money that actually reached the studio: after the store's fee, refunds and VAT.
+
+## Trust
+
+- [Security](https://dioba.app/security.html): how Dioba Sync keeps the Steam key and sales data safe (encrypted at rest, locked to Dioba's server address, one-button deletion).
+- [Privacy policy](https://dioba.app/privacy.html) and [terms](https://dioba.app/terms.html).

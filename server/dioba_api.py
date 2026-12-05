@@ -238,21 +238,39 @@ class Store:
 
 # ---------------------------------------------------------------- passwords
 
-def hash_password(pw, salt=None, rounds=310000):
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 1      # about 32 MB and a tenth of a second per check
+
+
+def _scrypt(pw, salt, n, r, p):
+    return hashlib.scrypt(pw.encode('utf-8'), salt=salt, n=n, r=r, p=p, maxmem=128 * 1024 * 1024, dklen=32)
+
+
+def hash_password(pw, salt=None):
+    """scrypt, a memory-hard hash, so a stolen database can't be cracked quickly on graphics cards."""
     salt = salt or secrets.token_bytes(16)
-    h = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), salt, rounds)
-    return 'pbkdf2_sha256$%d$%s$%s' % (rounds, base64.b64encode(salt).decode(), base64.b64encode(h).decode())
+    h = _scrypt(pw, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
+    return 'scrypt$%d$%d$%d$%s$%s' % (SCRYPT_N, SCRYPT_R, SCRYPT_P, base64.b64encode(salt).decode(), base64.b64encode(h).decode())
 
 
 def verify_password(pw, stored):
+    """Checks scrypt hashes, and the PBKDF2 hashes of earlier versions (see needs_rehash)."""
     try:
-        algo, rounds, salt, h = stored.split('$')
-        if algo != 'pbkdf2_sha256':
-            return False
-        calc = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), base64.b64decode(salt), int(rounds))
-        return hmac.compare_digest(calc, base64.b64decode(h))
+        parts = stored.split('$')
+        if parts[0] == 'scrypt':
+            n, r, p, salt, h = int(parts[1]), int(parts[2]), int(parts[3]), parts[4], parts[5]
+            return hmac.compare_digest(_scrypt(pw, base64.b64decode(salt), n, r, p), base64.b64decode(h))
+        if parts[0] == 'pbkdf2_sha256':
+            rounds, salt, h = parts[1:]
+            calc = hashlib.pbkdf2_hmac('sha256', pw.encode('utf-8'), base64.b64decode(salt), int(rounds))
+            return hmac.compare_digest(calc, base64.b64decode(h))
+        return False
     except Exception:
         return False
+
+
+def needs_rehash(stored):
+    """True for hashes from earlier versions or weaker settings: they're replaced at the next correct login."""
+    return not stored.startswith('scrypt$%d$%d$%d$' % (SCRYPT_N, SCRYPT_R, SCRYPT_P))
 
 
 # ---------------------------------------------------------------- limits
@@ -686,9 +704,44 @@ class App:
         self.login_fail = RateLimit(10, 900)         # wrong admin passwords per IP per 15 minutes
         self.secret = store.get_setting('secret').encode()
         self.accounts = Accounts()
+        self.auth_cache = {}                          # sha256(Authorization header) -> expiry, for correct passwords only
+        self.auth_lock = threading.Lock()
 
-    def form_token(self):
-        return hmac.new(self.secret, b'admin-form', hashlib.sha256).hexdigest()
+    TOKEN_HOURS = 12
+
+    def form_token(self, window=None):
+        """The admin forms' token. It changes every 12 hours and whenever the password changes; the previous one
+        still works, so a page left open for a while can still be submitted."""
+        window = int(time.time() // (self.TOKEN_HOURS * 3600)) if window is None else window
+        msg = ('admin-form|%d|%s' % (window, self.store.get_setting('admin_password') or '')).encode()
+        return hmac.new(self.secret, msg, hashlib.sha256).hexdigest()
+
+    def form_token_ok(self, token):
+        now = int(time.time() // (self.TOKEN_HOURS * 3600))
+        return any(hmac.compare_digest(token or '', self.form_token(w)) for w in (now, now - 1))
+
+    def password_ok(self, header, stored):
+        """Checks a Basic auth header. A correct one is remembered for 5 minutes (only a hash of it, in memory), so
+        scrypt runs once per visit rather than on every click. Old password hashes are upgraded here."""
+        key = hashlib.sha256((header + '|' + stored).encode()).hexdigest()
+        now = time.time()
+        with self.auth_lock:
+            if self.auth_cache.get(key, 0) > now:
+                return True
+        try:
+            user, _, pw = base64.b64decode(header[6:]).decode('utf-8').partition(':')
+        except Exception:
+            return False
+        if user != 'admin' or not verify_password(pw, stored):
+            return False
+        if needs_rehash(stored):
+            self.store.set_setting('admin_password', hash_password(pw))
+            stored = self.store.get_setting('admin_password')
+            key = hashlib.sha256((header + '|' + stored).encode()).hexdigest()
+        with self.auth_lock:
+            self.auth_cache = {k: t for k, t in self.auth_cache.items() if t > now}
+            self.auth_cache[key] = now + 300
+        return True
 
 
 def make_handler(app):
@@ -774,12 +827,8 @@ def make_handler(app):
                 return False
             auth = self.headers.get('Authorization') or ''
             if auth.startswith('Basic '):
-                try:
-                    user, _, pw = base64.b64decode(auth[6:]).decode('utf-8').partition(':')
-                    if user == 'admin' and verify_password(pw, stored):
-                        return True
-                except Exception:
-                    pass
+                if app.password_ok(auth, stored):
+                    return True
                 app.login_fail.hit(ip)
             self.error_page(401, 'Sign in with the user name "admin" and your admin password.', headers={'WWW-Authenticate': 'Basic realm="Dioba admin", charset="UTF-8"'})
             return False
@@ -896,7 +945,7 @@ def make_handler(app):
             if not self.admin_ok():
                 return
             f = self.body_fields(MAX_IMPORT if path == '/admin/import' else MAX_BODY)
-            if not self.same_origin() or not hmac.compare_digest(f.get('token', ''), app.form_token()):
+            if not self.same_origin() or not app.form_token_ok(f.get('token', '')):
                 return self.error_page(403, 'The form expired. Reload the admin page and try again.', '/admin')
             if path == '/admin/import':
                 kind = f.get('kind', '')

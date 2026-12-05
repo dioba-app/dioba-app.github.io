@@ -1,0 +1,25 @@
+[Unit]
+Description=Dioba: email an alert that %i failed
+
+[Service]
+Type=oneshot
+User=dioba-app
+Group=dioba-app
+# Allowed to read the failed service's log, to include its last lines in the email
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/dioba-app/app.env
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /opt/dioba-app/alert.js failed %i
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+SystemCallArchitectures=native

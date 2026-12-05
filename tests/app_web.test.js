@@ -71,7 +71,7 @@ test('a login link works once, through a button, and sets a secure session cooki
   const ok = await req('POST', '/studio/auth', { form: { token } });
   assert.strictEqual(ok.status, 303);
   const set = ok.headers['set-cookie'][0];
-  assert.match(set, /HttpOnly/); assert.match(set, /SameSite=Lax/); assert.match(set, /Path=\/studio/);
+  assert.match(set, /HttpOnly/); assert.match(set, /SameSite=Lax/); assert.match(set, /Path=\/;/);
   cookie = set.split(';')[0];
   const again = await req('POST', '/studio/auth', { form: { token } });
   assert.strictEqual(again.status, 400);

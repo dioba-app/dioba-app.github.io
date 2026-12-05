@@ -27,6 +27,7 @@ install -d -m 755 /opt/dioba-app /opt/dioba-app/lib
 install -m 644 "$HERE/cli.js" /opt/dioba-app/cli.js
 install -m 644 "$HERE/backup.js" /opt/dioba-app/backup.js
 install -m 644 "$HERE/server.js" /opt/dioba-app/server.js
+install -m 644 "$HERE/alert.js" /opt/dioba-app/alert.js
 install -m 644 "$HERE"/lib/*.js /opt/dioba-app/lib/
 # The same calculation engine as the free calculator on dioba.app, unchanged
 install -m 644 "$HERE/../calculator/engine.js" /opt/dioba-app/lib/engine.js
@@ -119,15 +120,28 @@ install -m 644 "$HERE/dioba-sync.timer" /etc/systemd/system/dioba-sync.timer
 install -m 644 "$HERE/dioba-studio.service" /etc/systemd/system/dioba-studio.service
 install -m 644 "$HERE/dioba-backup.service" /etc/systemd/system/dioba-backup.service
 install -m 644 "$HERE/dioba-backup.timer" /etc/systemd/system/dioba-backup.timer
+# Alerts by email: a failed service (dioba-alert@), and a daily certificate and disk check (dioba-check)
+install -m 644 "$HERE/systemd/dioba-alert@.service" /etc/systemd/system/dioba-alert@.service
+install -m 644 "$HERE/systemd/dioba-check.service" /etc/systemd/system/dioba-check.service
+install -m 644 "$HERE/systemd/dioba-check.timer" /etc/systemd/system/dioba-check.timer
+# Extra sandboxing (and OnFailure alerts) as drop-ins: undo one by deleting its hardening.conf
+for u in dioba-studio dioba-sync; do
+  install -d -m 755 /etc/systemd/system/$u.service.d
+  install -m 644 "$HERE/systemd/hardening.conf" /etc/systemd/system/$u.service.d/hardening.conf
+done
+install -d -m 755 /etc/systemd/system/dioba-backup.service.d
+install -m 644 "$HERE/systemd/hardening-backup.conf" /etc/systemd/system/dioba-backup.service.d/hardening.conf
 systemctl daemon-reload
 systemctl enable --now dioba-sync.timer >/dev/null 2>&1
 systemctl enable --now dioba-backup.timer >/dev/null 2>&1
+systemctl enable --now dioba-check.timer >/dev/null 2>&1
 systemctl enable dioba-studio >/dev/null 2>&1
 
 dioba-app init >/dev/null
 systemctl restart dioba-studio
 sleep 1
-echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer). Nightly backup timer: $(systemctl is-active dioba-backup.timer). Web app: $(systemctl is-active dioba-studio)"
+echo "Installed. Daily sync timer: $(systemctl is-active dioba-sync.timer). Nightly backup timer: $(systemctl is-active dioba-backup.timer). Daily check timer: $(systemctl is-active dioba-check.timer). Web app: $(systemctl is-active dioba-studio)"
+for u in dioba-studio dioba-sync dioba-backup; do echo "Sandbox $u: $(systemd-analyze security $u --no-pager 2>/dev/null | tail -1 | sed 's/.*: //')"; done
 if curl -fsS http://127.0.0.1:8790/studio/health >/dev/null 2>&1; then echo "The web app answers on 127.0.0.1:8790"; else echo "The web app did not answer. See: journalctl -u dioba-studio -n 50" >&2; fi
 cat <<'TXT'
 

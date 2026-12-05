@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
   csrf TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,                  -- at most SESSION_DAYS after login
+  seen_at TEXT                               -- last use (updated at most hourly); idle sessions end after IDLE_DAYS
 );
 CREATE TABLE IF NOT EXISTS studio_settings (
   studio_id INTEGER PRIMARY KEY REFERENCES studios(id) ON DELETE CASCADE,
@@ -194,6 +195,8 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 5 ends sessions that haven't been used for a week
+  if (!columns(db, 'sessions').includes('seen_at')) db.exec('ALTER TABLE sessions ADD COLUMN seen_at TEXT');
   // Release 4 added test accounts
   if (!columns(db, 'studios').includes('is_test')) db.exec('ALTER TABLE studios ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0');
   // Release 2 added the deal to studio_settings

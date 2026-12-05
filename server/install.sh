@@ -34,6 +34,11 @@ install -d -m 755 /opt/dioba-api
 install -m 644 "$HERE/dioba_api.py" /opt/dioba-api/dioba_api.py
 install -m 644 "$HERE/dioba-api.service" /etc/systemd/system/dioba-api.service
 install -d -o dioba-api -g dioba-api -m 750 /var/lib/dioba-api
+# The database holds sign-ups and the admin password hash: only the API may read it
+for f in /var/lib/dioba-api/dioba.db /var/lib/dioba-api/dioba.db-wal /var/lib/dioba-api/dioba.db-shm; do [ -f "$f" ] && chmod 600 "$f"; done
+# Extra sandboxing (and an email alert if it fails) as a drop-in. Undo: rm the file, daemon-reload, restart
+install -d -m 755 /etc/systemd/system/dioba-api.service.d
+install -m 644 "$HERE/dioba-api-hardening.conf" /etc/systemd/system/dioba-api.service.d/hardening.conf
 
 systemctl daemon-reload
 systemctl enable dioba-api >/dev/null 2>&1
@@ -41,7 +46,7 @@ systemctl restart dioba-api
 sleep 1
 
 if curl -fsS http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
-  echo "The API is running on 127.0.0.1:8787"
+  echo "The API is running on 127.0.0.1:8787. Sandbox: $(systemd-analyze security dioba-api --no-pager 2>/dev/null | tail -1 | sed 's/.*: //')"
 else
   echo "The API did not answer. See: sudo journalctl -u dioba-api -n 50" >&2
   exit 1

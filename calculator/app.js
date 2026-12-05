@@ -203,6 +203,15 @@
     box.appendChild(el('p', { class: 'fine' }, 'Calculated from the revenue and contract settings entered by the studio. Not legal, tax or financial advice. Made with the free Dioba calculator at dioba.app.'));
   }
 
+  // A text cell that starts with = + - @ (a name someone typed) would run as a formula in Excel or Sheets: prefix it
+  // with ' so it stays text. Numbers are left as numbers.
+  function csvCell(c) {
+    var s = String(c);
+    if (typeof c === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  window.DiobaCsvCell = csvCell;   // for tests
+
   function csv() {
     var r = DiobaEngine.compute(state);
     var head = ['Month', 'Revenue', 'Recouped', 'Available to split'];
@@ -218,7 +227,7 @@
       m.payouts.forEach(function (p) { row.push(p.amount, p.flat, p.total); });
       lines.push(row.concat([m.studio]));
     });
-    var text = lines.map(function (l) { return l.map(function (c) { var s = String(c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(','); }).join('\n');
+    var text = lines.map(function (l) { return l.map(csvCell).join(','); }).join('\n');
     var a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: 'dioba-payouts.csv' });
     document.body.appendChild(a); a.click(); a.remove();
   }

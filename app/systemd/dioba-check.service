@@ -1,0 +1,25 @@
+[Unit]
+Description=Dioba: daily check of the certificate and disk space (emails an alert if something needs attention)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dioba-app
+Group=dioba-app
+EnvironmentFile=/etc/dioba-app/app.env
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning /opt/dioba-app/alert.js check
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+SystemCallArchitectures=native

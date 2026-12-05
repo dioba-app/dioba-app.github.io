@@ -64,9 +64,23 @@ test('the calculator page sends nothing anywhere: no network calls in its script
     assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|\.submit\(/);
   }
   assert.match(page, /<script src="csv\.js"><\/script>/);
-  assert.match(page, /<script src="app\.js(\?v=\d+)?"><\/script>/);
+  assert.match(page, /<script src="app\.js(\?v=\w+)?"><\/script>/);
   assert.doesNotMatch(page.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ''), /<script>/);   // no inline code (CSP)
   assert.match(read('app.js'), /readAsArrayBuffer/);
+});
+
+test("the calculator's CSV export keeps typed names from running as spreadsheet formulas", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'calculator', 'app.js'), 'utf8');
+  const fn = src.match(/function csvCell\(c\) \{[\s\S]*?\n  \}/)[0];
+  const csvCell = new Function(fn + '; return csvCell;')();
+  assert.strictEqual(csvCell('=HYPERLINK("http://x","y")'), '"\'=HYPERLINK(""http://x"",""y"")"');
+  assert.strictEqual(csvCell('+1 555'), "'+1 555");
+  assert.strictEqual(csvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.strictEqual(csvCell('-cmd'), "'-cmd");
+  assert.strictEqual(csvCell(-500), '-500');                 // numbers stay numbers
+  assert.strictEqual(csvCell(1234.5), '1234.5');
+  assert.strictEqual(csvCell('Ana, composer'), '"Ana, composer"');
+  assert.strictEqual(csvCell('Aug 2026'), 'Aug 2026');
 });
 
 let failed = 0;

@@ -9,12 +9,25 @@ set -euo pipefail
 SRC=/opt/dioba-site
 DEST=/var/www/dioba
 
+INDEXNOW_KEY=d1833be08ccb692e24567c8310c4e2e6   # public by design: search engines check it at https://dioba.app/<key>.txt
+
+BEFORE=$(git -C "$SRC" rev-parse HEAD)
 git -C "$SRC" pull -q
 rsync -a --delete --delete-excluded --chmod=D755,F644 --chown=root:root \
   --include='/*.html' \
   --include='/robots.txt' --include='/sitemap.xml' --include='/llms.txt' --include='/site.webmanifest' \
+  --include="/$INDEXNOW_KEY.txt" \
   --include='/.well-known/' --include='/.well-known/security.txt' \
   --include='/assets/***' --include='/calculator/***' \
   --exclude='*' \
   "$SRC/" "$DEST/"
 echo "Website updated: $(git -C "$SRC" log -1 --format='%h %s')"
+
+# When something new was published, tell Bing, Yandex and the other IndexNow search engines about the pages in the
+# sitemap, so they crawl them soon. (Google reads the sitemap itself.) A failure here never stops the update.
+if [ "$BEFORE" != "$(git -C "$SRC" rev-parse HEAD)" ]; then
+  URLS=$(grep -oE '<loc>[^<]+' "$DEST/sitemap.xml" | sed -e 's/<loc>//' -e 's/.*/"&"/' | paste -sd, -)
+  curl -s -o /dev/null -w "IndexNow notified: HTTP %{http_code}\n" --max-time 15 -H 'Content-Type: application/json; charset=utf-8' \
+    -d "{\"host\":\"dioba.app\",\"key\":\"$INDEXNOW_KEY\",\"keyLocation\":\"https://dioba.app/$INDEXNOW_KEY.txt\",\"urlList\":[$URLS]}" \
+    https://api.indexnow.org/indexnow || true
+fi

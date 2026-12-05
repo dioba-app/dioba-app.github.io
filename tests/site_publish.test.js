@@ -14,7 +14,8 @@ const tracked = execSync('git ls-files', { cwd: root, encoding: 'utf8' }).split(
 const files = [...new Set(tracked)];
 
 // rsync --include patterns from the script, as rsync reads them (anchored at the top with a leading "/")
-const includes = [...script.matchAll(/--include='([^']+)'/g)].map((m) => m[1]);
+const vars = Object.fromEntries([...script.matchAll(/^([A-Z_]+)=([^\s#]+)/gm)].map((m) => [m[1], m[2]]));
+const includes = [...script.matchAll(/--include=(['"])([^'"]+)\1/g)].map((m) => m[2].replace(/\$([A-Z_]+)/g, (_, v) => vars[v] || ''));
 assert.ok(/--exclude='\*'/.test(script), 'the script must end with --exclude=\'*\' (an allowlist)');
 const published = new Set(files.filter((f) => includes.some((p) => {
   const pat = p.replace(/^\//, '');
@@ -84,6 +85,33 @@ test("published pages run no inline code, so the CSP can be script-src 'self'", 
     if (/href\s*=\s*["']javascript:/i.test(html)) bad.push(f + ': javascript: link');
   }
   assert.deepStrictEqual(bad, []);
+});
+
+test('search: the sitemap lists exactly the indexable pages; robots.txt, llms.txt and IndexNow fit together', () => {
+  const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
+  const locs = [...sitemap.matchAll(/<loc>https:\/\/dioba\.app\/([^<]*)<\/loc>/g)].map((m) => m[1] || '');
+  const fileOf = (loc) => loc === '' ? 'index.html' : loc.endsWith('/') ? loc + 'index.html' : loc;
+  const indexable = [...published].filter((f) => f.endsWith('.html')).filter((f) => {
+    const html = fs.readFileSync(path.join(root, f), 'utf8');
+    return !/name="robots" content="[^"]*noindex/.test(html);
+  });
+  assert.deepStrictEqual(locs.map(fileOf).sort(), indexable.sort(), 'sitemap vs indexable pages');
+  for (const loc of locs) {
+    const html = fs.readFileSync(path.join(root, fileOf(loc)), 'utf8');
+    assert.ok(html.includes('rel="canonical" href="https://dioba.app/' + loc + '"'), fileOf(loc) + ': canonical should be its sitemap address');
+    assert.match(html, /<meta name="description" content="[^"]{70,170}"/, fileOf(loc) + ': description should be 70-170 characters');
+  }
+  for (const m of sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)) assert.match(m[1], /^\d{4}-\d{2}-\d{2}$/);
+  const robots = fs.readFileSync(path.join(root, 'robots.txt'), 'utf8');
+  assert.match(robots, /^Sitemap: https:\/\/dioba\.app\/sitemap\.xml$/m);
+  assert.match(robots, /^Allow: \/$/m);
+  for (const loc of locs) assert.ok(!robots.split('\n').some((l) => /^Disallow: /.test(l) && ('/' + loc).startsWith(l.slice(10).trim())), 'robots.txt blocks /' + loc);
+  const llms = fs.readFileSync(path.join(root, 'llms.txt'), 'utf8');
+  assert.match(llms, /^# Dioba\n\n> /);
+  for (const m of llms.matchAll(/\]\(https:\/\/dioba\.app\/([^)]*)\)/g)) assert.ok(locs.includes(m[1]), 'llms.txt links to a page not in the sitemap: ' + m[1]);
+  const key = (script.match(/INDEXNOW_KEY=([0-9a-f]{32})/) || [])[1];
+  assert.ok(key && published.has(key + '.txt'), 'the IndexNow key file is published');
+  assert.strictEqual(fs.readFileSync(path.join(root, key + '.txt'), 'utf8').trim(), key);
 });
 
 let failed = 0;

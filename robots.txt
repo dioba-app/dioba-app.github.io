@@ -1,5 +1,10 @@
+# dioba.app: every public page may be crawled and indexed, by search engines and AI assistants alike.
 User-agent: *
 Allow: /
+# The private parts: the web app, the admin page, the API and the visitor stats
+Disallow: /studio/
+Disallow: /admin
+Disallow: /api/
 Disallow: /stats/
 
 Sitemap: https://dioba.app/sitemap.xml

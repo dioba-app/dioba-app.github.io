@@ -36,7 +36,6 @@ const admin = require('./lib/admin');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const COOKIE = 'dioba_session';
 const MAX_BODY = 32 * 1024;
 const MAX_UPLOAD = imports.MAX_FILE + 64 * 1024;
 
@@ -58,6 +57,10 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
   const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3);
   const syncing = new Set();
   const secure = String(config.baseUrl || '').startsWith('https://');
+  // On HTTPS the cookie gets the __Host- prefix: browsers then only accept it over HTTPS, for this exact host, with
+  // Path=/, so no subdomain or plain-HTTP page can set or overwrite it.
+  const COOKIE = secure ? '__Host-dioba_session' : 'dioba_session';
+  const OLD_COOKIE = 'dioba_session=; Path=/studio; HttpOnly; SameSite=Lax; Max-Age=0' + (secure ? '; Secure' : '');   // before December 2026
 
   function cookies(req) {
     return Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
@@ -85,7 +88,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
     res.end(page);
   }
   const redirect = (res, to, headers = {}) => { res.writeHead(303, Object.assign({ Location: to, 'Cache-Control': 'no-store' }, headers)); res.end(); };
-  const setCookie = (v, maxAge) => COOKIE + '=' + v + '; Path=/studio; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
+  const setCookie = (v, maxAge) => COOKIE + '=' + v + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
   const sameOrigin = (req) => {
     const o = req.headers.origin;
     if (!o || o === 'null') return !o;
@@ -300,7 +303,7 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
       if (p === '/studio/auth') {
         const s = auth.consumeLogin(db, String(f.token || ''));
         if (!s) return html(res, 400, pages.messagePage('That link has expired', 'Login links work once, for 15 minutes. Ask for a new one.', ['Get a new link', '/studio/login']));
-        return redirect(res, '/studio/', { 'Set-Cookie': setCookie(s.cookie, auth.SESSION_DAYS * 86400) });
+        return redirect(res, '/studio/', { 'Set-Cookie': secure ? [setCookie(s.cookie, auth.SESSION_DAYS * 86400), OLD_COOKIE] : setCookie(s.cookie, auth.SESSION_DAYS * 86400) });
       }
 
       // Everything below needs a session and the form's CSRF token
