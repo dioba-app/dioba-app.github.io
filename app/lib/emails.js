@@ -116,4 +116,25 @@ function statement({ studio, member, game, month, s, link, changed }) {
   return { subject, text, html };
 }
 
-module.exports = { login, invite, statement, frame };
+/** "Your statement is paid": sent when the studio marks a statement paid (with "Tell them" ticked). */
+function paid({ studio, member, game, month, total, currency, date, method, link }) {
+  const label = game + ', ' + monthName(month), amount = money(total, currency);
+  const subject = studio.name + ' paid your statement for ' + label;
+  const how = date + (method ? ' (' + method + ')' : '');
+  const text = 'Hi ' + member.name + ',\n\n' + studio.name + ' marked your revenue-share statement for ' + label + ' as paid: ' + amount + ', on ' + how + '.\n\n' +
+    'All your statements, with a yearly summary:\n' + link + '\n\nThe link is private to you. Didn\'t receive the money? Reply to this email to reach ' + studio.name + '.\n\nSent by ' + studio.name + ' with Dioba (dioba.app)';
+  const html = frame({
+    title: subject, preheader: amount + ' for ' + label + ', paid ' + date + '.',
+    body: p('Hi ' + esc(member.name) + ',', 'color:' + C.ink) +
+      p(esc(studio.name) + ' marked your statement for <b style="color:' + C.ink + '">' + esc(label) + '</b> as paid.') +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:' + C.tint + ';border-radius:10px;margin:4px 0 20px"><tr><td style="padding:18px 20px">' +
+      '<div style="font:13px/1.4 ' + FONT + ';color:' + C.soft + '">Paid on ' + esc(how) + '</div>' +
+      '<div style="font:700 30px/1.25 ' + FONT + ';color:' + C.ink + ';margin-top:4px">' + esc(amount) + '</div></td></tr></table>' +
+      button(link, 'See your statements') +
+      p('Didn\'t receive the money? Reply to this email to reach ' + esc(studio.name) + '.') + fallback(link),
+    footer: 'Sent by ' + esc(studio.name) + ' with Dioba.<br>' + dioFooter
+  });
+  return { subject, text, html };
+}
+
+module.exports = { login, invite, statement, paid, frame };

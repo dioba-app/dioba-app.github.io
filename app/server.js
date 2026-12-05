@@ -240,11 +240,20 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
           return html(res, 200, pages.demoPage({ loggedInAs: current ? current.name : null, hours: demo.DEMO_HOURS }));
         }
         if (p === '/studio/auth') return html(res, 200, pages.confirmLoginPage(url.searchParams.get('token') || ''));
-        const link = p.match(/^\/studio\/s\/([A-Za-z0-9_-]{1,100})$/);
-        if (link) {      // a collaborator's private statements link: no login, the link itself is the key
+        // A collaborator's private statements link: no login, the link itself is the key. Add /YYYY-MM for one
+        // statement, or /YYYY for a year, as a page to print or save as PDF.
+        const link = p.match(/^\/studio\/s\/([A-Za-z0-9_-]{1,100})(?:\/(\d{4}-\d{2}|\d{4}))?$/);
+        if (link) {
           const member = team.byLink(db, link[1]);
-          if (!member) return html(res, 404, pages.messagePage('Link not found', 'This statements link doesn\'t work any more. Ask the studio for a new one.'), { 'Referrer-Policy': 'no-referrer' });
-          return html(res, 200, pp.collaboratorPage(payouts.collaboratorView(db, member)), { 'Referrer-Policy': 'no-referrer' });
+          const gone = pages.messagePage('Link not found', 'This statements link doesn\'t work any more. Ask the studio for a new one.');
+          if (!member) return html(res, 404, gone, { 'Referrer-Policy': 'no-referrer' });
+          const view = payouts.collaboratorView(db, member);
+          const opts = { token: link[1] };
+          if (link[2] && link[2].length === 7) opts.month = link[2]; else if (link[2]) opts.year = link[2];
+          if ((opts.month || opts.year) && !view.statements.some((s) => s.month === opts.month || (opts.year && s.month.startsWith(opts.year + '-')))) {
+            return html(res, 404, pages.messagePage('No statement for that ' + (opts.month ? 'month' : 'year'), 'Open the link from your email to see all your statements.'), { 'Referrer-Policy': 'no-referrer' });
+          }
+          return html(res, 200, pp.collaboratorPage(view, opts), { 'Referrer-Policy': 'no-referrer' });
         }
         if (!sess) return /^\/studio\/(games|team|payouts|history)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
@@ -498,7 +507,19 @@ function createApp({ db, secret, config, fetchJson, mail, log = console }) {
         let r;
         try { r = payouts.markPaid(db, game, sm[3], sm[1], f); } catch (e) { return flash(res, e.message, true, back); }
         log_(game.id, 'Marked ' + r.text + ': ' + r.member.name, payouts.monthLabel(sm[1]));
-        return flash(res, f.undo ? 'Marked not paid.' : 'Marked paid.', false, back);
+        if (f.undo) return flash(res, 'Marked not paid.', false, back);
+        // "Tell them": email the person that it's paid (never from a demo, never to made-up addresses)
+        const m = r.member;
+        if (!f.notify || !m.email) return flash(res, 'Marked paid.', false, back);
+        if (studio.demo_until) return flash(res, 'Marked paid. (Demo: ' + m.name + ' would get an email now; nothing was sent.)', false, back);
+        if (admin.noMail(m.email)) return flash(res, 'Marked paid. (' + m.email + ' can\'t receive email, so nothing was sent.)', false, back);
+        const st = db.prepare('SELECT * FROM statements WHERE member_id = ? AND month = ?').get(m.id, sm[1]);
+        const detail = JSON.parse(st.detail);
+        try {
+          await send(Object.assign({ to: m.email, replyTo: studio.email }, emails.paid({ studio, member: m, game: game.name, month: sm[1], total: detail.total,
+            currency: detail.currency, date: st.paid_at, method: st.paid_method, link: config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m) })));
+        } catch (e) { log.error('Paid email failed: ' + e.message); return flash(res, 'Marked paid, but the email to ' + m.name + ' failed. They can still see it on their statements page.', true, back); }
+        return flash(res, 'Marked paid. ' + m.name + ' got an email.', false, back);
       }
       return notFound(res, sess);
     } catch (e) {

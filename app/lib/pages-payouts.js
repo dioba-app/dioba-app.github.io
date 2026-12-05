@@ -114,6 +114,7 @@ function monthPage(d) {
         : '<form method="post" action="' + G('/payouts/' + v.month + '/paid/' + who.id) + '" class="row" style="justify-content:flex-end;flex-wrap:nowrap">' + hidden(csrf) +
           '<input class="input n" name="method" placeholder="e.g. Bank transfer" maxlength="60" aria-label="How ' + esc(who.name) + ' was paid">' +
           '<input class="input" type="date" name="paid_at" value="' + esc(today) + '" style="width:10rem" aria-label="Date paid">' +
+          (who.email ? '<label class="f" style="flex-direction:row;align-items:center;gap:6px;font-weight:400;white-space:nowrap" title="Email ' + esc(who.name) + ' that this statement is paid"><input type="checkbox" name="notify" value="1" checked> Tell them</label>' : '') +
           '<button class="btn btn-sm" type="submit">Mark paid</button></form>')
       : '<span class="muted">' + (p.changed ? 'Send again first' : 'Send first') + '</span>';
     return '<tr><td class="b">' + esc(who.name) + '<div class="muted" style="font-weight:400">' + (who.email ? esc(who.email) : 'No email') + '</div></td>' +
@@ -124,7 +125,7 @@ function monthPage(d) {
 
   const sendBox = toSend.length
     ? '<section class="panel" style="margin-top:var(--s-5)"><h2>Send statements</h2>' +
-      '<p>Each person below gets an email with their amount for ' + monthLabel(v.month) + ' and their private link. Replies go to ' + esc(studio.email) + '.</p>' +
+      '<p>Each person below gets an email with their amount for ' + monthLabel(v.month) + ' and their private link. ' + (studio.demo_until ? 'In the demo nothing is emailed.' : 'Replies go to ' + esc(studio.email) + '.') + '</p>' +
       '<ul class="steps">' + toSend.map((p) => '<li>' + esc(p.member.name) + ', ' + esc(p.member.email) + ': <b>' + money(p.statement.total, cur) + '</b>' + (p.changed ? ' (corrected)' : '') + '</li>').join('') + '</ul>' +
       '<form method="post" action="' + G('/payouts/' + v.month + '/send') + '">' + hidden(csrf) +
       '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:400;margin-bottom:var(--s-3)"><input type="checkbox" name="confirm" value="1" required> I checked these amounts</label>' +
@@ -141,11 +142,24 @@ function monthPage(d) {
     sendBox, { studio, csrf, games: d.games, game, tab: 'payouts' });
 }
 
-function collaboratorPage(d) {
-  const { studio, game, member, statements } = d;
+/**
+ * A collaborator's private page (no login: the link is the key). opts.token: their link, for the per-statement pages.
+ * opts.month: just that statement; opts.year: that year's summary and statements. Both print as clean pages.
+ */
+function collaboratorPage(d, opts = {}) {
+  const { studio, game, member } = d;
+  const base = '/studio/s/' + esc(opts.token || '');
+  const statements = d.statements.filter((s) => (!opts.month || s.month === opts.month) && (!opts.year || s.month.startsWith(opts.year + '-')));
+  const single = !!(opts.month || opts.year);
+  const years = require('./payouts').yearSummary(statements);
+  const summary = !statements.length || opts.month ? '' : '<section class="panel" style="margin-bottom:var(--s-5)"><h2>' + (opts.year ? 'Your ' + esc(opts.year) + ' at a glance' : 'Per year') + '</h2>' +
+    '<p class="muted">For your own records and your tax return: the totals of the statements ' + esc(studio.name) + ' sent you, by the month they cover.</p>' +
+    '<div class="wrap"><table><tr><th>Year</th><th>Statements</th><th>Total</th><th>Marked paid</th><th>Not marked paid yet</th>' + (opts.year ? '' : '<th class="no-print"></th>') + '</tr>' +
+    years.map((y) => '<tr><td class="b">' + esc(y.year) + '</td><td>' + y.count + '</td><td>' + money(y.total, y.currency) + '</td><td>' + money(y.paid, y.currency) + '</td><td>' + money(y.total - y.paid, y.currency) + '</td>' +
+      (opts.year ? '' : '<td class="no-print"><a href="' + base + '/' + esc(y.year) + '">Print the year</a></td>') + '</tr>').join('') + '</table></div></section>';
   const cards = statements.map((s) => {
     const x = s.detail, cur = x.currency;
-    return '<section class="panel" style="margin-bottom:var(--s-4)"><div class="row" style="justify-content:space-between;align-items:baseline">' +
+    return '<section class="panel statement" style="margin-bottom:var(--s-4)"><div class="row" style="justify-content:space-between;align-items:baseline">' +
       '<h2 style="margin:0">' + monthLabel(s.month) + '</h2><span class="b" style="font-size:1.3rem">' + money(x.total, cur) + '</span></div>' +
       '<div class="wrap" style="margin-top:var(--s-3)"><table>' +
       '<tr><td>Revenue the studio received</td><td>' + money(x.revenue, cur) + '</td></tr>' +
@@ -157,11 +171,21 @@ function collaboratorPage(d) {
       '<tr><td>Paid to you so far, this month included</td><td>' + money(x.paidSoFar, cur) + '</td></tr>' +
       (x.cap != null ? '<tr><td>Left before your cap of ' + money(x.cap, cur) + '</td><td>' + money(x.capLeft || 0, cur) + '</td></tr>' : '') +
       (x.upfront ? '<tr><td>One-time fee paid upfront (not in this month\'s total)</td><td>' + money(x.upfront, cur) + '</td></tr>' : '') +
-      '</table></div><p class="muted" style="margin:var(--s-3) 0 0">Sent ' + date(s.sent_at) + (s.paid_at ? ' · <b>paid ' + date(s.paid_at) + '</b>' + (s.paid_method ? ' (' + esc(s.paid_method) + ')' : '') : ' · not marked paid yet') + '</p></section>';
+      '</table></div><p class="muted" style="margin:var(--s-3) 0 0">Sent ' + date(s.sent_at) + (s.paid_at ? ' · <b>paid ' + date(s.paid_at) + '</b>' + (s.paid_method ? ' (' + esc(s.paid_method) + ')' : '') : ' · not marked paid yet') +
+      (single || !opts.token ? '' : ' · <a class="no-print" href="' + base + '/' + esc(s.month) + '">Print or save as PDF</a>') + '</p></section>';
   }).join('');
+  if (single) {
+    const what = opts.month ? 'Statement for ' + monthLabel(opts.month) : 'Statements for ' + esc(opts.year);
+    return layout(what, '<p class="muted no-print"><a href="' + base + '">All your statements</a></p>' +
+      '<p class="muted">' + esc(studio.name) + (game ? ' · ' + esc(game.name) : '') + '</p><h1 class="h1">' + what + ': ' + esc(member.name) + '</h1>' +
+      '<p class="no-print" style="margin:var(--s-4) 0 var(--s-5)"><button class="btn btn-primary" type="button" data-print>Print or save as PDF</button></p>' +
+      summary + cards +
+      '<p class="muted" style="margin-top:var(--s-5)">Revenue-share statement' + (opts.year ? 's' : '') + ' from ' + esc(studio.name) + (studio.email ? ' (' + esc(studio.email) + ')' : '') + ', made with Dioba (dioba.app). The studio\'s record of what it owes you, not financial advice.</p>' +
+      '<script src="/assets/print.js"></script>');
+  }
   return layout('Your statements', '<p class="muted">' + esc(studio.name) + (game ? ' · ' + esc(game.name) : '') + '</p><h1 class="h1">Statements for ' + esc(member.name) + '</h1>' +
-    '<p class="muted" style="margin-bottom:var(--s-5)">Your revenue-share statements from ' + esc(studio.name) + (game ? ' for ' + esc(game.name) : '') + '. This page is private to you: don\'t share the link. Questions about the numbers: <a href="mailto:' + esc(studio.email) + '">' + esc(studio.email) + '</a>.</p>' +
-    (cards || '<p class="panel muted">No statements yet.</p>') +
+    '<p class="muted" style="margin-bottom:var(--s-5)">Your revenue-share statements from ' + esc(studio.name) + (game ? ' for ' + esc(game.name) : '') + '. This page is private to you: don\'t share the link. ' + (studio.email ? 'Questions about the numbers: <a href="mailto:' + esc(studio.email) + '">' + esc(studio.email) + '</a>.' : '') + '</p>' +
+    summary + (cards || '<p class="panel muted">No statements yet.</p>') +
     '<p class="muted" style="margin-top:var(--s-6)">Calculated with <a href="/">Dioba</a>. Statements are the studio\'s record of what it owes you, not financial advice.</p>');
 }
 

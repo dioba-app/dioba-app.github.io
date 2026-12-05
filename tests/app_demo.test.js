@@ -84,6 +84,11 @@ test('sending statements in a demo emails no one, but they count as sent and the
   assert.ok(link, 'a private link is shown');
   const page = await req('GET', link);
   assert.strictEqual(page.status, 200);
+  assert.doesNotMatch(page.body, /demo\.invalid/);                 // no made-up contact address for collaborators either
+  const paid = await req('POST', '/studio/games/' + game.id + '/payouts/' + month + '/paid/' + db.prepare('SELECT id FROM team_members WHERE studio_id = ? AND name = ?').get(dId, 'Ana').id,
+    { cookie: d, form: { csrf, notify: '1' } });
+  assert.match(msg(paid), /Demo: Ana would get an email now/);
+  assert.strictEqual(mails.length, 0);
 });
 
 test('a demo can\'t connect Steam or get login emails', async () => {

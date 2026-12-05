@@ -57,6 +57,12 @@ const STYLE = `
   .welcome { border-color: var(--primary); }
   .welcome .row { align-items: flex-end; }
   details.danger > summary { cursor: pointer; font-weight: 600; }
+  @media print {
+    body { background: #fff; }
+    .site-header .site-nav, .no-print, .demo-bar, .gamebar, .tabs { display: none !important; }
+    .panel { box-shadow: none; break-inside: avoid; }
+    a { color: inherit; text-decoration: none; }
+  }
   details.danger[open] > summary { margin-bottom: var(--s-3); }
   td select { min-height: 34px; }
   td input.m { width: 11rem; text-align: left; } td input.n { width: 8rem; text-align: left; }

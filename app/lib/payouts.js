@@ -113,9 +113,25 @@ function markPaid(db, game, memberId, month, f) {
   return { member, text: 'paid ' + date + (method ? ' by ' + method : '') };
 }
 
+/**
+ * Totals per calendar year (and currency), for the collaborator's own records and taxes: how many statements, the
+ * total, and how much the studio has marked paid. Newest year first.
+ */
+function yearSummary(statements) {
+  const by = {};
+  for (const s of statements) {
+    const cur = s.detail.currency, k = s.month.slice(0, 4) + '|' + cur;
+    const y = by[k] || (by[k] = { year: s.month.slice(0, 4), currency: cur, count: 0, total: 0, paid: 0 });
+    y.count++; y.total += s.detail.total;
+    if (s.paid_at) y.paid += s.detail.total;
+  }
+  return Object.values(by).sort((a, b) => b.year.localeCompare(a.year) || a.currency.localeCompare(b.currency));
+}
+
 /** A collaborator's own sent statements, newest first. */
 function collaboratorView(db, member) {
-  const studio = db.prepare('SELECT name, email FROM studios WHERE id = ?').get(member.studio_id);
+  const studio = Object.assign({}, db.prepare('SELECT name, email FROM studios WHERE id = ?').get(member.studio_id));
+  if (/@demo\.invalid$/.test(studio.email)) studio.email = '';      // a demo studio has no real address to show
   const game = db.prepare('SELECT name FROM games WHERE id = ?').get(member.game_id);
   const rows = db.prepare('SELECT * FROM statements WHERE member_id = ? ORDER BY month DESC').all(member.id)
     .map((r) => Object.assign({}, r, { detail: JSON.parse(r.detail) }));
@@ -127,4 +143,4 @@ const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&'
 const money = (c, cur) => (c < 0 ? '-' : '') + cur + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthLabel = (ym) => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 
-module.exports = { calc, statementFor, sentFor, monthView, sendMonth, markPaid, collaboratorView, monthLabel, MONTH };
+module.exports = { calc, statementFor, sentFor, monthView, sendMonth, markPaid, collaboratorView, yearSummary, monthLabel, MONTH };
