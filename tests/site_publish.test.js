@@ -69,6 +69,23 @@ test('the nginx rules block none of the published files', () => {
   }
 });
 
+test("published pages run no inline code, so the CSP can be script-src 'self'", () => {
+  const csp = (fs.readFileSync(path.join(root, 'server', 'dioba-headers.nginx.conf'), 'utf8').match(/Content-Security-Policy "([^"]+)"/) || [])[1] || '';
+  assert.match(csp, /script-src 'self';/);
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe-(inline|eval)/);
+  const bad = [];
+  for (const f of published) {
+    if (!f.endsWith('.html')) continue;
+    const html = fs.readFileSync(path.join(root, f), 'utf8');
+    for (const m of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
+      if (!/src=|application\/ld\+json/.test(m[1] || '') && m[2].trim()) bad.push(f + ': inline <script>');
+    }
+    if (/<[^>]+\son[a-z]+\s*=/i.test(html)) bad.push(f + ': on...= attribute');
+    if (/href\s*=\s*["']javascript:/i.test(html)) bad.push(f + ': javascript: link');
+  }
+  assert.deepStrictEqual(bad, []);
+});
+
 let failed = 0;
 for (const [n, fn] of tests) {
   try { fn(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n     ' + (e.message || e).split('\n').slice(0, 12).join('\n     ')); }

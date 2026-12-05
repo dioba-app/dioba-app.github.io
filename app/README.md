@@ -56,7 +56,7 @@ everything stored for it). Daily runs: `systemctl list-timers dioba-sync.timer`;
 
 1. **nginx**: the `/studio/` lines are in `server/dioba-api.nginx.conf`. Copy it again and reload (also after an
    update that changes it; the December 2026 games release raised the upload size to 6 MB for sales reports):
-   `cp /opt/dioba-site/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx`
+   `sh /opt/dioba-site/server/install-nginx.sh`
 2. **Resend** (login and statement emails):
    - In Resend, add the domain `dioba.app` and add the DNS records it shows at your domain registrar. Wait until
      Resend says *Verified*.

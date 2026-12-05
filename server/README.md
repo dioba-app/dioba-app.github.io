@@ -54,16 +54,35 @@ After a new version is pushed, on the server (as root):
 ```
 dioba-update-site
 sh /opt/dioba-site/server/install.sh
-cp /opt/dioba-site/server/dioba-api.nginx.conf /etc/nginx/snippets/dioba-api.conf && nginx -t && systemctl reload nginx
+sh /opt/dioba-site/server/install-nginx.sh
 ```
 
-The install step replaces the program and restarts it; the database stays. The nginx step is only needed when `dioba-api.nginx.conf` changed.
+The install step replaces the program and restarts it; the database stays. The nginx step is only needed when one of the nginx files changed.
 
 `/opt/dioba-site` is the git checkout; it isn't web-served, and installs always run from there. `dioba-update-site`
 publishes only the website's own files to `/var/www/dioba` (an allowlist: the root `*.html` pages, `assets/`,
 `calculator/`, `robots.txt`, `sitemap.xml`, `llms.txt`, `site.webmanifest` and `.well-known/security.txt`) and deletes
 anything else there. When `server/dioba-update-site` itself changes:
 `install -m 755 /opt/dioba-site/server/dioba-update-site /usr/local/bin/dioba-update-site`.
+
+## nginx files
+
+All of dioba.app's nginx configuration is in this folder. Where each file goes:
+
+| File here | On the server |
+|---|---|
+| `dioba.app.nginx.conf` | `/etc/nginx/sites-available/dioba.app` (the site; Certbot's certificate lines are kept as they are) |
+| `dioba-api.nginx.conf` | `/etc/nginx/snippets/dioba-api.conf` (the apps, rate limits, blocked paths, error pages) |
+| `dioba-headers.nginx.conf` | `/etc/nginx/snippets/dioba-headers.conf` (CSP and the other headers for the static pages) |
+| `dioba-headers-app.nginx.conf` | `/etc/nginx/snippets/dioba-headers-app.conf` (HSTS, Permissions-Policy, COOP: every response) |
+| `dioba-http.nginx.conf` | `/etc/nginx/conf.d/dioba-http.conf` (`server_tokens off` and the rate-limit zones) |
+| `default-catchall.nginx.conf` | `/etc/nginx/sites-available/default` (no answer for names this server doesn't host) |
+
+The CSP allows scripts only from dioba.app's own files, so pages must not contain inline `<script>` code (JSON-LD
+data blocks are fine) or `on...=` attributes: put code in a `.js` file. `tests/site_publish.test.js` checks this.
+To install them all: `sh /opt/dioba-site/server/install-nginx.sh`. It backs up each file it replaces, runs `nginx -t`,
+and puts the backups back if the test fails; it prints the command to undo it later
+(`sh /opt/dioba-site/server/install-nginx.sh --rollback <stamp>`).
 
 ## Admin page
 

@@ -59,12 +59,14 @@ test('files that are not reports give a clear message', () => {
 
 test('the calculator page sends nothing anywhere: no network calls in its scripts', () => {
   const page = fs.readFileSync(path.join(__dirname, '..', 'calculator', 'index.html'), 'utf8');
-  const csv = fs.readFileSync(path.join(__dirname, '..', 'calculator', 'csv.js'), 'utf8');
-  for (const src of [page.slice(page.indexOf('<script src="engine.js">')), csv]) {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'calculator', f), 'utf8');
+  for (const src of [read('app.js'), read('csv.js'), read('engine.js')]) {
     assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|\.submit\(/);
   }
   assert.match(page, /<script src="csv\.js"><\/script>/);
-  assert.match(page, /readAsArrayBuffer/);
+  assert.match(page, /<script src="app\.js(\?v=\d+)?"><\/script>/);
+  assert.doesNotMatch(page.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ''), /<script>/);   // no inline code (CSP)
+  assert.match(read('app.js'), /readAsArrayBuffer/);
 });
 
 let failed = 0;
