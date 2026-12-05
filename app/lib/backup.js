@@ -26,13 +26,30 @@ function loadKey(file) {
   return Buffer.from(hex, 'hex');
 }
 
+/**
+ * The backup runs as root. Opening a database can leave SQLite's -wal and -shm files behind, created by root with
+ * private permissions; the service that owns the database then can't open it ("unable to open database file").
+ * This hands them back to the database file's owner.
+ */
+function giveBack(dbFile) {
+  let st;
+  try { st = fs.statSync(dbFile); } catch (e) { return; }
+  for (const f of [dbFile + '-wal', dbFile + '-shm']) {
+    try {
+      const s = fs.statSync(f);
+      if (s.uid !== st.uid || s.gid !== st.gid) fs.chownSync(f, st.uid, st.gid);
+      if ((s.mode & 0o600) !== 0o600) fs.chmodSync(f, (s.mode & 0o777) | 0o600);
+    } catch (e) { /* not there, or nothing to change */ }
+  }
+}
+
 /** A consistent copy of a live SQLite database, as bytes. */
 function snapshot(dbFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dioba-snap-'));
   const out = path.join(dir, 'copy.db');
   try {
     const db = new DatabaseSync(dbFile, { readOnly: true });
-    try { db.exec("VACUUM INTO '" + out.replace(/'/g, "''") + "'"); } finally { db.close(); }
+    try { db.exec("VACUUM INTO '" + out.replace(/'/g, "''") + "'"); } finally { db.close(); giveBack(dbFile); }
     return fs.readFileSync(out);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
@@ -127,4 +144,4 @@ function toPrune(names, now, keepDays, keepAtLeast = 7) {
   return dated.slice(keepAtLeast).filter((x) => now - x.d > keepDays * 86400e3).map((x) => x.n);
 }
 
-module.exports = { loadKey, snapshot, create, open, verify, restoreTo, nameFor, dateOf, toPrune };
+module.exports = { loadKey, snapshot, giveBack, create, open, verify, restoreTo, nameFor, dateOf, toPrune };

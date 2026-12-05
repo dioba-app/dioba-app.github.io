@@ -139,6 +139,19 @@ test('restore writes the files into an empty folder, never over existing ones', 
   assert.throws(() => backup.restoreTo(f.blob, key, dir), /already exists/);
 });
 
+test("after reading a database, SQLite's -wal/-shm files go back to the database's owner", () => {
+  // The backup runs as root: files it leaves behind must not lock the owning service out of its own database.
+  const real = { statSync: fs.statSync, chownSync: fs.chownSync, chmodSync: fs.chmodSync };
+  const calls = [];
+  fs.statSync = (f) => f.endsWith('.db') ? { uid: 997, gid: 997, mode: 0o100600 } : { uid: 0, gid: 0, mode: 0o100600 };
+  fs.chownSync = (f, u, g) => calls.push([path.basename(f), u, g]);
+  fs.chmodSync = () => {};
+  try { backup.giveBack(path.join(tmp, 'api.db')); } finally { Object.assign(fs, real); }
+  assert.deepStrictEqual(calls, [['api.db-wal', 997, 997], ['api.db-shm', 997, 997]]);
+  backup.giveBack(path.join(tmp, 'missing.db'));          // nothing there: no error
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'app', 'systemd', 'hardening-backup.conf'), 'utf8'), /CapabilityBoundingSet=.*CAP_CHOWN/);
+});
+
 storage.listen(0, '127.0.0.1', async () => {
   endpoint = 'http://127.0.0.1:' + storage.address().port;
   let passed = 0;
