@@ -35,11 +35,17 @@ function giveBack(dbFile) {
   let st;
   try { st = fs.statSync(dbFile); } catch (e) { return; }
   for (const f of [dbFile + '-wal', dbFile + '-shm']) {
+    let s;
+    try { s = fs.statSync(f); } catch (e) { continue; }                     // not there: nothing to hand back
     try {
-      const s = fs.statSync(f);
       if (s.uid !== st.uid || s.gid !== st.gid) fs.chownSync(f, st.uid, st.gid);
       if ((s.mode & 0o600) !== 0o600) fs.chmodSync(f, (s.mode & 0o777) | 0o600);
-    } catch (e) { /* not there, or nothing to change */ }
+    } catch (e) {
+      // The backup itself is fine, but the owning service can't open its database until this is fixed: fail the
+      // run (so the failure alert emails you) instead of hiding it
+      console.error('Could not give ' + f + ' back to its owner (' + e.code + '). Fix: chown ' + st.uid + ':' + st.gid + ' ' + f);
+      process.exitCode = 1;
+    }
   }
 }
 

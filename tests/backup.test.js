@@ -149,7 +149,22 @@ test("after reading a database, SQLite's -wal/-shm files go back to the database
   try { backup.giveBack(path.join(tmp, 'api.db')); } finally { Object.assign(fs, real); }
   assert.deepStrictEqual(calls, [['api.db-wal', 997, 997], ['api.db-shm', 997, 997]]);
   backup.giveBack(path.join(tmp, 'missing.db'));          // nothing there: no error
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'app', 'systemd', 'hardening-backup.conf'), 'utf8'), /CapabilityBoundingSet=.*CAP_CHOWN/);
+  const conf = fs.readFileSync(path.join(__dirname, '..', 'app', 'systemd', 'hardening-backup.conf'), 'utf8');
+  assert.match(conf, /CapabilityBoundingSet=.*CAP_CHOWN/);
+  // ~@privileged blocks chown, so @chown must be allowed again after it (systemd applies the lines in order)
+  assert.ok(conf.indexOf('SystemCallFilter=@chown') > conf.indexOf('SystemCallFilter=~@privileged'), '@chown allowed after ~@privileged');
+});
+
+test('if the hand-back fails, the backup run fails (so the alert emails you) instead of hiding it', () => {
+  const real = { statSync: fs.statSync, chownSync: fs.chownSync, error: console.error }, code = process.exitCode, said = [];
+  fs.statSync = (f) => f.endsWith('.db') ? { uid: 997, gid: 997, mode: 0o100600 } : { uid: 0, gid: 0, mode: 0o100600 };
+  fs.chownSync = () => { const e = new Error('Operation not permitted'); e.code = 'EPERM'; throw e; };
+  console.error = (m) => said.push(m);
+  try {
+    backup.giveBack(path.join(tmp, 'api.db'));
+    assert.strictEqual(process.exitCode, 1);
+    assert.match(said.join('\n'), /Could not give .*api\.db-wal back to its owner \(EPERM\)\. Fix: chown 997:997/);
+  } finally { fs.statSync = real.statSync; fs.chownSync = real.chownSync; console.error = real.error; process.exitCode = code; }
 });
 
 storage.listen(0, '127.0.0.1', async () => {
