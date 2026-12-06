@@ -61,6 +61,14 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
   const steamFetch = fetchJson || ((u) => steam.fetchJson(u));
   const send = mail || ((msg) => sendMail(config, msg));
   const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3), demoByIp = rateLimiter(5, 3600e3);
+  // Link emails (sign-up, login): at most 10 a day to one address and 200 an hour in all. Over a cap nothing is sent,
+  // and the visitor sees the usual "check your email" page, so the caps can't be used to learn which addresses have accounts.
+  const mailByAddressDay = rateLimiter(config.mailPerAddressDay || 10, 86400e3), mailSiteHour = rateLimiter(config.mailPerHour || 200, 3600e3);
+  const mayMail = (to) => {
+    if (mailByAddressDay(String(to)) && mailSiteHour('all')) return true;
+    log.error('Link email not sent: the daily cap for this address or the hourly cap for the site was reached.');
+    return false;
+  };
   // Expired demo studios are deleted every hour (and whenever a new demo starts)
   setInterval(() => { try { demo.cleanup(db); } catch (e) { log.error('Demo cleanup failed: ' + e.message); } }, 3600e3).unref();
   const syncing = new Set();
@@ -402,7 +410,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         if (!loginByIp(ip(req)) || !loginByEmail(email)) return html(res, 429, again('Too many sign-up requests. Try again in an hour.'));
         let r;
         try { r = signup.start(db, f); } catch (e) { return html(res, 400, again(e.message)); }
-        try {
+        if (mayMail(r.email)) try {
           if (r.kind === 'login') await send(Object.assign({ to: r.email }, emails.login({ email: r.email, link: config.baseUrl + '/studio/auth?token=' + r.token })));
           else await send(Object.assign({ to: r.email }, emails.signup({ email: r.email, studio: r.name, link: config.baseUrl + '/signup/confirm?token=' + r.token })));
         } catch (e) { log.error('Sign-up email failed: ' + e.message); }
@@ -420,7 +428,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         const email = String(f.email || '').trim().toLowerCase().slice(0, 254);
         if (!loginByIp(ip(req)) || !loginByEmail(email)) return html(res, 429, pages.loginPage({ text: 'Too many login requests. Try again in an hour.', error: true }));
         const t = demo.isDemoEmail(email) ? null : auth.requestLogin(db, email);   // demo studios have no mailbox
-        if (t) {   // unknown emails get the same page, so nobody can test which studios have accounts
+        if (t && mayMail(email)) {   // unknown emails get the same page, so nobody can test which studios have accounts
           const link = config.baseUrl + '/studio/auth?token=' + t.token;
           try {
             await send(Object.assign({ to: email }, emails.login({ email, link })));

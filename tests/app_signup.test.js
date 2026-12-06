@@ -104,6 +104,25 @@ test('from a plan button: the plan is carried through the email, and after confi
   assert.strictEqual((await req('POST', '/signup/confirm', { form: { token: tokenOf(mails.pop()) } })).headers.location, '/studio/');
 });
 
+test('link emails are capped per address per day and for the whole site, with the same page either way', async () => {
+  const mails2 = [];
+  const app2 = http.createServer(createApp({ db, secret, config: { baseUrl: 'http://localhost', mailPerAddressDay: 2, mailPerHour: 3 },
+    mail: async (m) => { mails2.push(m.to); }, log: { error: () => {}, info: () => {} } }));
+  await new Promise((r) => app2.listen(0, '127.0.0.1', r));
+  const post = (form) => new Promise((resolve, reject) => {
+    const data = new URLSearchParams(form).toString();
+    const r = http.request('http://127.0.0.1:' + app2.address().port + '/signup', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(data) } },
+      (res) => { res.resume(); res.on('end', () => resolve(res)); });
+    r.on('error', reject); r.write(data); r.end();
+  });
+  try {
+    for (let i = 0; i < 3; i++) assert.strictEqual((await post({ studio_name: 'Flood', email: 'victim@flood.example' })).headers.location, '/signup/sent');
+    assert.deepStrictEqual(mails2, ['victim@flood.example', 'victim@flood.example'], 'two a day to one address');
+    for (const e of ['a@site.example', 'b@site.example']) assert.strictEqual((await post({ studio_name: 'S', email: e })).headers.location, '/signup/sent');
+    assert.strictEqual(mails2.length, 3, 'three an hour for the whole site');
+  } finally { app2.close(); }
+});
+
 test('DIOBA_BETA_NOTICE=0 turns the warning off', async () => {
   process.env.DIOBA_BETA_NOTICE = '0';
   try { assert.doesNotMatch((await req('GET', '/signup')).body, /class="beta-warning"|Early beta/); }
