@@ -99,6 +99,8 @@
     .st-paper { padding: var(--s-4); }
     .beta-strip { padding: var(--s-5); }
     .fields .field, .fields input[type=number], .fields select, .fields input[type=month] { width: 100%; }
+  }
+  @media (max-width: 1060px) {
     .team-wrap { overflow: visible; }
     table.team { min-width: 0; table-layout: auto; }
     table.team thead { display: none; }
@@ -115,9 +117,10 @@
     table.team td:last-child { justify-content: flex-end; align-items: flex-end; }
     table.team td:last-child::before { content: none; }
     table.team select { min-width: 0; }
-    .scroll-hint { display: block; }
   }
-  .scroll-hint { display: none; font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-2) 0 0; }
+  @media (min-width: 641px) and (max-width: 1060px) {
+    table.team tr { grid-template-columns: repeat(4, 1fr); grid-template-areas: 'name role share cap' 'starts starts flat flatwhen' 'del del del del'; }
+  }
   .import-panel { margin-top: var(--s-4); padding: var(--s-4) var(--s-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); }
   .import-panel .import-title { font-weight: 700; margin: 0 0 var(--s-3); overflow-wrap: anywhere; }
   .import-panel .hint { padding-left: 0; margin: var(--s-3) 0; }
@@ -231,7 +234,6 @@
       <div class="step-head"><span class="step-num" aria-hidden="true">4</span><h2 class="h3" id="pay-h">What everyone is owed</h2></div>
       <p class="hint">Worked out from steps 1 to 3. Nothing to type here.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Payouts per month"><table class="results" id="results"></table></div>
-      <p class="scroll-hint" aria-hidden="true">Swipe the table sideways to see everyone.</p>
       <div class="row-actions"><button class="btn btn-sm" id="csv" type="button">Download CSV</button></div>
     </section>
 
@@ -308,5 +310,6 @@
 <script src="csv.js"></script>
 <script src="../assets/datepicker.js?v=20261205"></script>
 <script src="app.js?v=20261205b"></script>
+<script src="../assets/fit-tables.js?v=20261206b"></script>
 </body>
 </html>

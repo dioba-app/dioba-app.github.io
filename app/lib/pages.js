@@ -10,10 +10,11 @@ const when = (iso) => esc(String(iso || '').replace('T', ' ').replace(/:\d\dZ$/,
 const gameUrl = (g, rest = '') => '/studio/games/' + Number(g.id) + rest;
 
 const STYLE = `
-  .app { padding: var(--s-6) 0 var(--s-8); }
+  .app { padding: var(--s-6) 0 var(--s-8); overflow-wrap: break-word; }
   .app h1 { margin: 0 0 var(--s-2); }
   .app h2 { font-size: 1.15rem; margin: 0 0 var(--s-3); }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); margin: var(--s-6) 0; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-5); margin: var(--s-6) 0; }
+  .grid > *, .panel { min-width: 0; }
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5); }
   .panel p { margin: 0 0 var(--s-3); }
   .muted { color: var(--ink-soft); font-size: var(--t-small); }
@@ -24,7 +25,8 @@ const STYLE = `
   .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .status.ok i { background: var(--primary); } .status.bad i { background: var(--error); }
   .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: flex-end; }
-  label.f { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-small); font-weight: 600; }
+  label.f { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-small); font-weight: 600; max-width: 100%; min-width: 0; }
+  label.f input, label.f select, label.f .dp { max-width: 100%; }
   label.f input, label.f select { font-weight: 400; }
   .wide input { min-width: 20rem; }
   .wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
@@ -46,7 +48,7 @@ const STYLE = `
   .gamebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-3); font-size: var(--t-small); }
   .gamebar a { text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
   .gamebar a[aria-current="page"] { color: var(--ink); border-color: var(--ink); font-weight: 600; }
-  .tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--line); margin: 0 0 var(--s-5); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 0 var(--s-1); border-bottom: 1px solid var(--line); margin: 0 0 var(--s-5); }
   .tabs a { padding: 10px 14px; color: var(--ink-soft); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
   .tabs a:hover { color: var(--ink); }
   .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--primary); }
@@ -129,7 +131,7 @@ const STYLE = `
   .paidform { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: 0; }
   .paidform .lbl { font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); }
   td .paidform input.n { width: 13rem; } td .paidform input.d { width: 10rem; text-align: left; }
-  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .wide input { min-width: 0; width: 100%; } }
+  @media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } .wide input { min-width: 0; width: 100%; } }
 `;
 
 /*
@@ -152,7 +154,7 @@ function layout(title, body, opts = {}) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' +
-    '<script src="/assets/datepicker.js?v=20261205"></script>' + (opts.head || '') + '</head>' +
+    '<script src="/assets/datepicker.js?v=20261205"></script><script src="/assets/fit-tables.js?v=20261206b"></script>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
     '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
     (opts.studio && !opts.studio.demo_until && betaOn() ? betaBar() : '') +
