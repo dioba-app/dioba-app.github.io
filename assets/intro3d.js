@@ -207,6 +207,127 @@ export function run(opts) {
   }
   var jarBlob = blob(2.9);
 
+  // ---------- Pip, Dioba's mascot, hiding behind the jar ----------
+  // The same Pip as in Dioba's videos. He turns up once the payout is done and hides behind the jar,
+  // which is glass, so you can still see him. Now and then he peeks out: round the side with a little
+  // wave, up over the rim, or he notices you looking and ducks lower.
+  var PIP_Z = JAR_Z - 1.62, PIP_S = 1.3;
+  var RISE = 1.85;                                 // how far he comes up to look over the rim
+  function pm(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.45, emissive: c, emissiveIntensity: 0.12 }, o || {})); }
+  var SKIN = 0xD98B52;
+  var skinMat = pm(SKIN), skinLid = pm(SKIN, { roughness: 0.6, side: THREE.DoubleSide });
+  var pip = new THREE.Group(); pip.position.set(0, 0, PIP_Z); pip.scale.setScalar(PIP_S); pip.visible = false; scene.add(pip);
+  var pipBlob = blob(1.5); pipBlob.position.z = PIP_Z; pipBlob.visible = false;
+  var lean = new THREE.Group(); pip.add(lean);            // tilts from his feet
+  var pbody = new THREE.Group(); lean.add(pbody);         // squashes and turns
+  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), skinMat);
+  ball.scale.set(1, 1.12, 0.95); ball.position.y = 0.62; pbody.add(ball);
+  // belly: big, but cut from the same sphere as the body so it wraps round his front, below the mouth
+  var belly = new THREE.Mesh(new THREE.SphereGeometry(0.5, 56, 28, Math.PI / 2 - 1.0, 2.0, 1.8, 1.02), pm(0xF3C79A, { roughness: 0.55 }));
+  belly.scale.set(1.012, 1.132, 0.962); belly.position.y = 0.62; pbody.add(belly);
+  // face
+  var face = new THREE.Group(); face.position.set(0, 0.8, 0.41); pbody.add(face);
+  var ER = 0.135, eyes = [];
+  [-1, 1].forEach(function (s) {
+    var e = new THREE.Group(); e.position.set(s * 0.17, 0, 0); face.add(e);
+    var white = new THREE.Mesh(new THREE.SphereGeometry(ER, 28, 18), pm(0xFFFFFF, { roughness: 0.25 })); white.scale.set(1, 1.15, 0.55); e.add(white);
+    var pupil = new THREE.Mesh(new THREE.SphereGeometry(ER * 0.52, 20, 14), pm(0x1A120D, { roughness: 0.3 }));
+    pupil.position.z = ER * 0.42; pupil.scale.set(1, 1.1, 0.5); e.add(pupil);
+    var glint = new THREE.Mesh(new THREE.SphereGeometry(ER * 0.16, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    glint.position.set(ER * 0.18, ER * 0.25, ER * 0.62); pupil.add(glint);
+    var lid = new THREE.Mesh(new THREE.SphereGeometry(ER * 1.08, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), skinLid);
+    lid.scale.set(1, 1.15, 0.6); e.add(lid);
+    var brow = new THREE.Mesh(new THREE.CapsuleGeometry(ER * 0.18, ER * 1.1, 4, 10), pm(0x2B1E17));
+    brow.rotation.z = Math.PI / 2; brow.position.set(0, ER * 1.55, ER * 0.35); e.add(brow);
+    eyes.push({ s: s, pupil: pupil, lid: lid, brow: brow });
+    var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 10), pm(0xEFA07E, { roughness: 0.7 }));
+    cheek.scale.set(1, 0.6, 0.3); cheek.position.set(s * 0.3, -0.22, -0.01); face.add(cheek);
+  });
+  var mouthG = new THREE.Group(); mouthG.position.set(0, -ER * 1.75, ER * 0.42); face.add(mouthG);
+  var smile = new THREE.Mesh(new THREE.TorusGeometry(ER * 0.85, ER * 0.12, 8, 24, Math.PI * 0.8), pm(0x3A1410));
+  smile.rotation.z = Math.PI + Math.PI * 0.1; smile.position.y = ER * 0.6; mouthG.add(smile);
+  var oMouth = new THREE.Mesh(new THREE.SphereGeometry(ER * 0.5, 16, 12), pm(0x3A1410, { roughness: 0.4 }));
+  oMouth.scale.set(0.8, 1, 0.35); oMouth.visible = false; mouthG.add(oMouth);
+  // arms and feet
+  var arms = [-1, 1].map(function (s) {
+    var sh = new THREE.Group(); sh.position.set(s * 0.44, 0.55, 0.12); pbody.add(sh);
+    var a = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.24, 4, 12), skinMat); a.position.y = -0.17; sh.add(a);
+    var h = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), skinMat); h.position.y = -0.35; sh.add(h);
+    return sh;
+  });
+  var feet = [-1, 1].map(function (s) {
+    var ft = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), pm(0x2B1E17, { roughness: 0.6 }));
+    ft.scale.set(1, 0.55, 1.4); ft.position.set(s * 0.2, 0.04, 0.05); pip.add(ft); return ft;
+  });
+  // the ring above his head, in the logo's four colours
+  var ring = new THREE.Group(); ring.position.y = 1.4; ring.rotation.x = -1.05; pbody.add(ring);
+  var ringSpin = new THREE.Group(); ring.add(ringSpin);
+  [0x8E52A0, 0x2C9A9B, 0xE0A43A, 0x9AA3B5].forEach(function (c, i) {
+    var sg = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 12, 40, Math.PI / 2 - 0.08), pm(c, { roughness: 0.35, emissive: c, emissiveIntensity: 0.15 }));
+    sg.rotation.z = i * Math.PI / 2 + 0.04; ringSpin.add(sg);
+  });
+
+  // Face controls: lid 0 open .. 1 closed, look x/y -1..1, brow raise, smile or an 'o' mouth
+  function setFace(f) {
+    eyes.forEach(function (e) {
+      e.lid.rotation.x = -1.95 + 3.2 * Math.max(-0.1, Math.min(1, f.lid));
+      e.pupil.position.x = ER * 0.32 * f.lx; e.pupil.position.y = ER * 0.3 * f.ly;
+      e.brow.position.y = ER * (1.55 + 0.5 * f.brow);
+      e.brow.rotation.z = Math.PI / 2 - e.s * 0.15 * f.brow;
+    });
+    smile.visible = !f.o; oMouth.visible = !!f.o;
+  }
+  // A peek: { kind: 'side' | 'top' | 'caught', side: -1 | 1, u: seconds since it started, dur }
+  var HIDE = { lid: 0.42, lx: -0.8, ly: -0.2, brow: 0, o: false };   // hiding: squinting off to one side
+  function pipPose(p) {
+    var x = 0, y = 0, lz = 0, ry = 0, sq = 0.9, f = Object.assign({}, HIDE), arm = [-0.35, 0.35], armX = [0, 0];
+    f.lx = HIDE.lx * (p ? 1 : sideSign);
+    if (p) {
+      var u = p.u, d = p.dur, s = p.side;
+      if (p.kind === 'side') {
+        var k = Math.min(backOut(u / 0.42), 1 - ease((u - (d - 0.32)) / 0.28));
+        x = s * 1.3 * k; y = 0.12 * k; lz = -s * 0.3 * k; ry = -s * 0.2 * k; sq = 0.9 + 0.1 * k;
+        f.lid = 0.42 - 0.3 * k; f.lx = -s * 0.5 * k; f.ly = 0; f.brow = 0.4 * k;
+        // a small wave with the outside hand
+        var w = Math.min(clamp01((u - 0.55) / 0.2), 1 - clamp01((u - (d - 0.55)) / 0.2));
+        var o = s > 0 ? 1 : 0;
+        arm[o] = s * (0.35 + (2.15 + 0.32 * Math.sin((u - 0.55) * 13)) * w);
+        if (u > 1.35 && u < 1.5) f.lid = 1;                                   // a blink
+      } else if (p.kind === 'top') {
+        var r = Math.min(backOut((u - 0.1) / 0.45), 1 - ease((u - (d - 0.42)) / 0.3));
+        y = RISE * Math.max(0, r); sq = 0.9 + 0.12 * clamp01(r);
+        arm = [-(0.35 + 2.2 * clamp01(r)), 0.35 + 2.2 * clamp01(r)]; armX = [-0.5 * clamp01(r), -0.5 * clamp01(r)];
+        var look = Math.sin(Math.max(0, u - 0.7) * 2.2);
+        ry = 0.25 * look * clamp01(r); f.lx = 0.8 * look * clamp01(r); f.ly = -0.3 * clamp01(r);
+        f.lid = 0.42 - 0.32 * clamp01(r); f.brow = 0.6 * clamp01(r);
+        if (u > 1.7 && u < 1.85) f.lid = 1;
+      } else {
+        // caught: looks straight at you, eyes wide, then sinks lower and squints off again
+        var c = Math.min(clamp01(u / 0.15), 1 - clamp01((u - 0.95) / 0.2));
+        var duck = arc(clamp01((u - 0.95) / (d - 0.95)));
+        f.lx = HIDE.lx * sideSign * (1 - c); f.ly = -0.2 * (1 - c);
+        f.lid = 0.42 - 0.57 * c; f.brow = 1 * c; f.o = c > 0.5;
+        sq = 0.9 + 0.12 * backOut(u / 0.2) * (1 - duck) - 0.12 * duck; y = 0.12 * c - 0.15 * duck;
+      }
+      ringSpin.rotation.z = u * 1.6;
+    }
+    pip.position.set(x, y, PIP_Z);
+    feet.forEach(function (ft) { ft.visible = y < 0.5; });        // tucked up while he hangs on the rim
+    pipBlob.visible = pip.visible; pipBlob.position.x = x; pipBlob.scale.setScalar(1.5 / (1 + 0.5 * y));
+    lean.rotation.z = lz; pbody.rotation.y = ry;
+    pbody.scale.set(1 + 0.4 * (1 - sq), sq, 1 + 0.4 * (1 - sq));
+    arms.forEach(function (a, i) { a.rotation.z = arm[i]; a.rotation.x = armX[i]; });
+    setFace(f);
+  }
+  var lastPeek = '', sideSign = Math.random() < 0.5 ? -1 : 1, peeks = 0;
+  function newPeek() {
+    var pool = ['side', 'side', 'top', 'top', 'caught'].filter(function (k) { return k !== lastPeek; });
+    var kind = peeks === 0 ? 'side' : pool[Math.floor(Math.random() * pool.length)];
+    if (kind === 'side') sideSign = -sideSign;
+    lastPeek = kind; peeks++;
+    return { kind: kind, side: sideSign, u: 0, dur: kind === 'side' ? 2.6 : kind === 'top' ? 2.8 : 1.8 };
+  }
+
   // ---------- Stands ----------
   var STAND_TOP = 0.47;
   var standGeo = new THREE.CylinderGeometry(0.86, 0.94, 0.42, 56);
@@ -322,6 +443,10 @@ export function run(opts) {
     // the jar's rim when it tips forward (it comes closer and rises), and room for the coins' arcs above it
     var th = TILT + 0.04, py = 3.0 * Math.cos(th) + 1.0 * Math.sin(th), pz = JAR_Z + 1.0 + 3.0 * Math.sin(th) - 1.0 * Math.cos(th);
     pts.push([-0.85, py, pz], [0.85, py, pz], [0, py + 0.6, pz + 0.3]);
+    // Pip at the furthest he comes out round each side (over the rim he stays lower than the tipped jar)
+    pts.push([-2.2, 2.2, PIP_Z], [2.2, 2.2, PIP_Z]);
+    // on phones the amount sits right above the scene, so keep room for his ring when he looks over the rim
+    if (portrait) pts.push([0, RISE + 1.75 * PIP_S, PIP_Z]);
     var times = [0, T_END * 0.5, T_END];
     function fits(dist) {
       baseDist = dist;
@@ -345,6 +470,8 @@ export function run(opts) {
     renderer.domElement.style.height = h + 'px';
     camera.aspect = w / h; camera.updateProjectionMatrix();
     fit(w, h);
+    // After the payout the loop sleeps between Pip's peeks, so draw the new size now
+    if (idle) { placeCamera(cameraPose(simT)); placeCards(); renderer.render(scene, camera); }
   }
   window.addEventListener('resize', resize);
 
@@ -528,22 +655,57 @@ export function run(opts) {
       stopAt = t + 1.0;
       if (opts.onDone) opts.onDone();
     }
-    if (t >= stopAt) freeze();
+    placeCards();
+    renderer.render(scene, camera);
+    if (!renderer.domElement.classList.contains('ready')) renderer.domElement.classList.add('ready');
+    if (t >= stopAt && !idle) startIdle();
+  }
 
-    // Cards sit in a row along the bottom, each under its stand
+  // Cards sit in a row along the bottom, each under its stand
+  function placeCards() {
     if (!portrait) list.forEach(function (x) {
       vproj.set(x.group.position.x, 0, x.group.position.z).project(camera);
       x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
       x.card.style.top = rowTop + 'px';
     });
+  }
 
-    renderer.render(scene, camera);
-    if (!renderer.domElement.classList.contains('ready')) renderer.domElement.classList.add('ready');
+  // ---------- After the payout: Pip peeks out now and then ----------
+  // No frame loop while he is hidden: a timer wakes the loop for each peek, and only while the stage is
+  // on screen and the tab is visible.
+  var idle = false, peek = null, sleepTimer = 0, onScreen = true, io = null;
+  if ('IntersectionObserver' in window) {
+    io = new IntersectionObserver(function (e) { onScreen = e[e.length - 1].isIntersecting; });
+    io.observe(host);
+  }
+  function startIdle() {
+    idle = true; cancelAnimationFrame(raf);
+    pip.visible = true; pipPose(null);
+    sleep(1.4);
+  }
+  function sleep(s) { clearTimeout(sleepTimer); if (!capture) sleepTimer = setTimeout(wake, s * 1000); }
+  function wake() {
+    if (!running) return;
+    if (!onScreen || document.hidden) { sleep(1.5); return; }
+    peek = newPeek(); clock.getDelta();
+    raf = requestAnimationFrame(peekFrame);
+  }
+  function peekFrame() {
+    if (!running) return;
+    try {
+      peek.u += Math.min(clock.getDelta(), 1 / 30);
+      var done = peek.u >= peek.dur;
+      pipPose(done ? null : peek);
+      renderer.render(scene, camera);
+      if (done) { peek = null; sleep(3.5 + Math.random() * 4.5); }
+      else raf = requestAnimationFrame(peekFrame);
+    } catch (e) { freeze(); }
   }
 
   function freeze() {
     if (!running) return;
-    running = false; cancelAnimationFrame(raf);
+    running = false; cancelAnimationFrame(raf); clearTimeout(sleepTimer);
+    if (io) io.disconnect();
     window.removeEventListener('resize', resize);
   }
   function teardown() {
@@ -566,6 +728,12 @@ export function run(opts) {
       while (simT + 1e-9 < target) { var d = Math.min(1 / 60, target - simT); simT += d; step(d, simT); }
       running = true;
       return simT;
+    };
+    // __diobaPip(kind, side, seconds) draws Pip at that moment of a peek (after __diobaRenderAt has finished the payout)
+    window.__diobaPip = function (kind, side, u) {
+      pip.visible = true;
+      pipPose(kind ? { kind: kind, side: side, u: u, dur: { side: 2.6, top: 2.8, caught: 1.8 }[kind] } : null);
+      renderer.render(scene, camera);
     };
   } else {
     frame();
