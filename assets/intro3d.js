@@ -208,11 +208,12 @@ export function run(opts) {
   var jarBlob = blob(2.9);
 
   // ---------- Pip, Dioba's mascot, hiding behind the jar ----------
-  // The same Pip as in Dioba's videos. He turns up once the payout is done and hides behind the jar,
-  // which is glass, so you can still see him. Now and then he peeks out: round the side with a little
-  // wave, up over the rim, or he notices you looking and ducks lower.
-  var PIP_Z = JAR_Z - 1.62, PIP_S = 1.3;
-  var RISE = 1.85;                                 // how far he comes up to look over the rim
+  // The same Pip as in Dioba's videos. He stands on the stage from the start; the jar full of coins drops
+  // in front of him and hides him, and the coins pouring out reveal him again. After the cheer he crouches
+  // behind the jar, which is glass, so you can still see him. Now and then he peeks out: round the side
+  // with a little wave, up over the rim, or he notices you looking and ducks lower.
+  var PIP_Z = JAR_Z - 1.9, PIP_S = 1.3;
+  var RISE = 2.05;                                 // how far he comes up to look over the rim
   function pm(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.45, emissive: c, emissiveIntensity: 0.12 }, o || {})); }
   var SKIN = 0xD98B52;
   var skinMat = pm(SKIN), skinLid = pm(SKIN, { roughness: 0.6, side: THREE.DoubleSide });
@@ -284,6 +285,37 @@ export function run(opts) {
     });
     smile.visible = !f.o; oMouth.visible = !!f.o;
   }
+  // During the payout (t = seconds into the intro)
+  var ip = { x: 0, y: 0, ry: 0, sq: 1, arm: [-0.35, 0.35], f: null };
+  function mix(a, b, k) { return a + (b - a) * k; }
+  function introPose(t) {
+    var f = { lid: 0, lx: 0, ly: 0, brow: 0.2, o: false }, sq = 1, y = 0, ry = 0, a = 0;
+    // the jar falls: he looks up at it, eyes wide
+    var up = clamp01((t - (T_DROP - 0.2)) / 0.2) * (1 - clamp01((t - T_LAND) / 0.25));
+    f.ly = up; f.lid = -0.1 * up; f.brow = 0.2 + 0.8 * up; f.o = up > 0.5;
+    // it lands in front of him: he flinches and squeezes his eyes shut
+    var fl = arc(clamp01((t - T_LAND) / 0.5));
+    sq -= 0.12 * fl;
+    if (fl > 0.25) { f.lid = 0.9; f.o = false; f.brow = 0.6; }
+    // the coins fly out to the stands: he follows them with his eyes
+    if (t > T_TIP) {
+      var w = clamp01((t - T_TIP) / 0.3) * (1 - clamp01((t - T_DONE) / 0.3));
+      var look = Math.sin((t - T_TIP) * 3.2);
+      f.lx = 0.9 * look * w; f.ly = -0.3 * w; f.brow = 0.2 + 0.5 * w; ry = 0.25 * look * w;
+    }
+    // the cheer, with the stands: crouch, jump, arms up
+    var hv = (t - T_HOP) / 0.5;
+    if (hv > -0.3 && hv < 0) sq -= 0.1 * Math.sin(Math.PI / 2 * (hv + 0.3) / 0.3);
+    else if (hv >= 0 && hv < 1) { y = 0.6 * arc(hv); sq = 1.06 - 0.06 * hv; }
+    a = clamp01((t - T_HOP + 0.1) / 0.2) * (1 - clamp01((t - T_HOP - 0.75) / 0.25));
+    if (a > 0) { f.lid = 0; f.o = false; f.brow = 0.7; f.ly = 0.2; f.lx = 0; }
+    // then he hides: crouches and squints off to one side (the pose he keeps between peeks)
+    var h = ease(clamp01((t - (T_END - 0.3)) / 0.8));
+    sq = mix(sq, 0.9, h);
+    f.lid = mix(f.lid, HIDE.lid, h); f.lx = mix(f.lx, HIDE.lx * sideSign, h); f.ly = mix(f.ly, HIDE.ly, h); f.brow = mix(f.brow, 0, h);
+    ip.x = 0; ip.y = y; ip.ry = ry * (1 - h); ip.sq = sq; ip.f = f;
+    ip.arm = [-(0.35 + 2.2 * a), 0.35 + 2.2 * a];
+  }
   // A peek: { kind: 'side' | 'top' | 'caught', side: -1 | 1, u: seconds since it started, dur }
   var HIDE = { lid: 0.42, lx: -0.8, ly: -0.2, brow: 0, o: false };   // hiding: squinting off to one side
   function pipPose(p) {
@@ -293,7 +325,7 @@ export function run(opts) {
       var u = p.u, d = p.dur, s = p.side;
       if (p.kind === 'side') {
         var k = Math.min(backOut(u / 0.42), 1 - ease((u - (d - 0.32)) / 0.28));
-        x = s * 1.3 * k; y = 0.12 * k; lz = -s * 0.3 * k; ry = -s * 0.2 * k; sq = 0.9 + 0.1 * k;
+        x = s * 1.4 * k; y = 0.12 * k; lz = -s * 0.3 * k; ry = -s * 0.2 * k; sq = 0.9 + 0.1 * k;
         f.lid = 0.42 * (1 - clamp01(k)); f.lx = -s * 0.5 * k; f.ly = 0; f.brow = 0.4 * k;
         // a small wave with the outside hand
         var w = Math.min(clamp01((u - 0.55) / 0.2), 1 - clamp01((u - (d - 0.55)) / 0.2));
@@ -308,26 +340,9 @@ export function run(opts) {
         ry = 0.25 * look * clamp01(r); f.lx = 0.8 * look * clamp01(r); f.ly = -0.3 * clamp01(r);
         f.lid = 0.42 * (1 - clamp01(r)); f.brow = 0.6 * clamp01(r);
         if (u > 1.7 && u < 1.85) f.lid = 1;
-      } else if (p.kind === 'enter') {
-        // tiptoes in from the side of the screen, scurries behind the jar, glances at you, then crouches down
-        var run = d - 0.75, q = clamp01(u / run), settle = clamp01((u - run) / 0.75);
-        var go = 1 - settle, dir = p.from > 0 ? 1 : -1;
-        x = p.from * (1 - q * (2 - q));
-        y = 0.14 * Math.abs(Math.sin(u * 13)) * (1 - q * q * q);
-        ry = -dir * 0.95 * go;
-        lz = dir * 0.14 * go;
-        sq = 1 - 0.06 * Math.abs(Math.cos(u * 13)) * go;
-        armX = [0.8 * Math.sin(u * 13) * go, -0.8 * Math.sin(u * 13) * go];
-        f.lx = -dir * 0.7 * go; f.ly = -0.1; f.lid = 0.1; f.brow = 0.3;
-        // the glance: a quick look straight at you, eyes wide ...
-        var g = arc(clamp01((u - run) / 0.4));
-        if (g > 0) { ry = -dir * 0.95 * (1 - clamp01((u - run) / 0.15)); f.lx = 0; f.ly = 0; f.lid = -0.1 * g; f.brow = g; f.o = g > 0.5; }
-        // ... then he crouches into hiding
-        var c2 = ease(clamp01((u - run - 0.35) / 0.4));
-        if (c2 > 0) {
-          sq = 1 - 0.1 * c2; f.o = false;
-          f.lid = 0.42 * c2; f.lx = HIDE.lx * sideSign * c2; f.ly = HIDE.ly * c2; f.brow = 0.3 * (1 - c2);
-        }
+      } else if (p.kind === 'intro') {
+        introPose(u);
+        x = ip.x; y = ip.y; ry = ip.ry; sq = ip.sq; arm = ip.arm; f = ip.f;
       } else {
         // caught: looks straight at you, eyes wide, then sinks lower and squints off again
         var c = Math.min(clamp01(u / 0.15), 1 - clamp01((u - 0.95) / 0.2));
@@ -339,7 +354,7 @@ export function run(opts) {
       ringSpin.rotation.z = u * 1.6;
     }
     pip.position.set(x, y, PIP_Z);
-    feet.forEach(function (ft) { ft.visible = y < 0.5; });        // tucked up while he hangs on the rim
+    feet.forEach(function (ft) { ft.visible = y < 0.8; });        // tucked up while he hangs on the rim
     pipBlob.visible = pip.visible; pipBlob.position.x = x; pipBlob.scale.setScalar(1.5 / (1 + 0.5 * y));
     lean.rotation.z = lz; pbody.rotation.y = ry;
     pbody.scale.set(1 + 0.4 * (1 - sq), sq, 1 + 0.4 * (1 - sq));
@@ -347,19 +362,6 @@ export function run(opts) {
     setFace(f);
   }
   var lastPeek = '', sideSign = Math.random() < 0.5 ? -1 : 1, peeks = 0;
-  // The x where he starts his entrance: just past the right edge of the stage, so he walks in from off screen
-  function entryX() {
-    var v = new THREE.Vector3();
-    for (var ex = 2.5; ex < 30; ex += 0.25) {
-      v.set(ex - 0.9, 0.9, PIP_Z).project(camera);       // his near edge, at the middle of his body
-      if (v.x > 1.02) return ex;
-    }
-    return 30;
-  }
-  function enterPeek() {
-    var from = entryX();
-    return { kind: 'enter', side: 1, from: from, u: 0, dur: Math.min(3.2, 0.9 + from / 4.5) + 0.75 };
-  }
   function newPeek() {
     var pool = ['side', 'side', 'top', 'top', 'caught'].filter(function (k) { return k !== lastPeek; });
     var kind = peeks === 0 ? 'side' : pool[Math.floor(Math.random() * pool.length)];
@@ -614,6 +616,7 @@ export function run(opts) {
 
     // The jar
     jar.visible = t >= T_DROP;
+    pip.visible = true; pipPose({ kind: 'intro', side: 1, u: t, dur: 0 });
     var jm = jarMotion(t);
     jar.position.y = jm.y;
     var sxz = 1 + 0.5 * (1 - jm.sy);
@@ -720,11 +723,8 @@ export function run(opts) {
   }
   function startIdle() {
     idle = true; cancelAnimationFrame(raf);
-    pip.visible = true;
-    peek = enterPeek(); pipPose(peek);
-    if (capture) return;
-    clock.getDelta();
-    raf = requestAnimationFrame(peekFrame);
+    pipPose(null); renderer.render(scene, camera);
+    sleep(1.6);
   }
   function sleep(s) { clearTimeout(sleepTimer); if (!capture) sleepTimer = setTimeout(wake, s * 1000); }
   function wake() {
@@ -740,7 +740,7 @@ export function run(opts) {
       var done = peek.u >= peek.dur;
       pipPose(done ? null : peek);
       renderer.render(scene, camera);
-      if (done) { var first = peek.kind === 'enter'; peek = null; sleep(first ? 1.8 : 3.5 + Math.random() * 4.5); }
+      if (done) { peek = null; sleep(3.5 + Math.random() * 4.5); }
       else raf = requestAnimationFrame(peekFrame);
     } catch (e) { freeze(); }
   }
@@ -776,10 +776,7 @@ export function run(opts) {
     // __diobaPip(kind, side, seconds) draws Pip at that moment of a peek (after __diobaRenderAt has finished the payout)
     window.__diobaPip = function (kind, side, u) {
       pip.visible = true;
-      var p = null;
-      if (kind === 'enter') { p = enterPeek(); p.u = u; }
-      else if (kind) p = { kind: kind, side: side, u: u, dur: { side: 2.6, top: 2.8, caught: 1.8 }[kind] };
-      pipPose(p);
+      pipPose(kind ? { kind: kind, side: side, u: u, dur: { side: 2.6, top: 2.8, caught: 1.8 }[kind] } : null);
       renderer.render(scene, camera);
     };
   } else {
