@@ -1,3 +1,11 @@
+/* GitHub Pages also publishes these files at dioba-app.github.io. Visitors there go to the same page on
+   dioba.app, the real site (where the forms, the API and Sync work). Runs first, before anything else. */
+(function () {
+  if (/(^|\.)github\.io$/i.test(location.hostname)) {
+    location.replace('https://dioba.app' + location.pathname + location.search + location.hash);
+  }
+})();
+
 /* =====================================================================
    Dioba links. EDIT THESE LINES ONLY: every page uses them.
    A link starting with / stays on dioba.app; a full https:// link opens in a new tab.
