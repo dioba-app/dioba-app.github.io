@@ -59,7 +59,7 @@ function finish(db, token, nowMs = Date.now()) {
   else { studioId = studios.addStudio(db, row.studio_name, row.email); created = true; }
   const p = db.prepare('SELECT id FROM studio_people WHERE studio_id = ? AND email = ?').get(studioId, row.email);
   const s = auth.consumeLogin(db, auth.linkFor(db, studioId, 1, nowMs, p && p.id), nowMs);
-  return { cookie: s.cookie, studioId, email: row.email, plan: row.plan, created };
+  return { cookie: s.cookie, studioId, email: row.email, name: row.studio_name, plan: row.plan, created };
 }
 
 module.exports = { check, start, finish, MINUTES };

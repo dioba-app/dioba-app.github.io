@@ -56,8 +56,15 @@ test('signing up emails a link; nothing is created until it is used; the link cr
   assert.match((await req('GET', '/signup/sent')).body, /Check your email/);
   assert.match((await req('GET', '/signup/confirm?token=' + t)).body, /<form method="post" action="\/signup\/confirm"/);   // a link scanner opening it changes nothing
   assert.strictEqual(count(), before);
+  const sent = mails.length;
   r = await req('POST', '/signup/confirm', { form: { token: t } });
   assert.strictEqual(r.status, 303); assert.strictEqual(r.headers.location, '/studio/');
+  // the new account gets a welcome email: the studio's name, the next steps, and no login token in it
+  assert.strictEqual(mails.length, sent + 1, 'one welcome email');
+  const w = mails[mails.length - 1];
+  assert.strictEqual(w.to, 'lead@moth.example'); assert.strictEqual(w.subject, 'Welcome to Dioba Sync: your account is ready');
+  assert.match(w.text, /Moth Games/); assert.match(w.text, /Getting started:/); assert.match(w.text, /early beta/);
+  assert.match(w.html, /Moth Games/); assert.doesNotMatch(w.text + w.html, /token=/);
   const cookie = [].concat(r.headers['set-cookie'])[0].split(';')[0];
   const st = db.prepare("SELECT * FROM studios WHERE email = 'lead@moth.example'").get();
   assert.strictEqual(st.name, 'Moth Games'); assert.strictEqual(st.free, 1, 'a free beta studio');
@@ -66,9 +73,11 @@ test('signing up emails a link; nothing is created until it is used; the link cr
   const home = await req('GET', '/studio/', { cookie });
   assert.match(home.body, /Welcome to Dioba Sync/);
   assert.match(home.body, /class="beta-bar"[^>]*><b>Early beta: expect bugs\.<\/b>/);
+  const sent2 = mails.length;
   r = await req('POST', '/signup/confirm', { form: { token: t } });
   assert.strictEqual(r.status, 400); assert.match(r.body, /That link has expired/);
   assert.strictEqual(count(), before + 1);
+  assert.strictEqual(mails.length, sent2, 'a used link sends no second welcome');
 });
 
 test('an address that already has a login gets a login link instead, and the page says the same', async () => {

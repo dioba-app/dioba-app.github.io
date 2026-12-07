@@ -420,7 +420,13 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         let r;
         try { r = signup.finish(db, String(f.token || '')); } catch (e) { log.error('Sign-up failed: ' + e.message); r = null; }
         if (!r) return html(res, 400, pages.messagePage('That link has expired', 'Sign-up links work once, for 60 minutes. Sign up again to get a new one.', ['Sign up', '/signup']));
-        if (r.created) history.add(db, r.studioId, null, r.email, 'Account created', 'signed up on dioba.app');
+        if (r.created) {
+          history.add(db, r.studioId, null, r.email, 'Account created', 'signed up on dioba.app');
+          // The welcome email: once per new account, so it isn't one of the capped link emails. Sent in the background:
+          // a slow mail server never holds up logging in.
+          Promise.resolve().then(() => send(Object.assign({ to: r.email }, emails.welcome({ email: r.email, studio: r.name }))))
+            .catch((e) => log.error('Welcome email failed: ' + e.message));
+        }
         const to = r.plan ? '/studio/plans?choice=' + r.plan : '/studio/';
         return redirect(res, to, { 'Set-Cookie': secure ? [setCookie(r.cookie, auth.SESSION_DAYS * 86400), OLD_COOKIE] : setCookie(r.cookie, auth.SESSION_DAYS * 86400) });
       }

@@ -73,19 +73,42 @@ function signup({ email, studio, link }) {
   return { subject, text, html };
 }
 
+// The first three things to do in a new account, as plain text and as a numbered list
+const STEPS = ['Add your revenue: type a month, import a store\'s sales report, or connect Steam.', 'Add the people you pay and their deal.', 'Check a month and send everyone their statement.'];
+const stepsText = 'Getting started:\n' + STEPS.map((s, i) => (i + 1) + '. ' + s).join('\n');
+const stepsHtml = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">' + STEPS.map((s, i) =>
+  '<tr><td valign="top" style="padding:0 12px 10px 0"><div style="width:24px;height:24px;border-radius:12px;background:' + C.tint + ';color:' + C.primary + ';font:700 13px/24px ' + FONT + ';text-align:center">' + (i + 1) + '</div></td>' +
+  '<td style="padding:2px 0 10px;font:15px/1.5 ' + FONT + ';color:' + C.soft + '">' + esc(s) + '</td></tr>').join('') + '</table>';
+
+/** The welcome after someone signs up and their account is created (they're already logged in; no link token). */
+function welcome({ email, studio }) {
+  const subject = 'Welcome to Dioba Sync: your account is ready';
+  const open = BASE + '/studio/', login = BASE + '/studio/login';
+  const text = 'Welcome to Dioba Sync\n\nThe account for ' + studio + ' (' + email + ') is ready. Open it any time at:\n' + open +
+    '\n\nThere\'s no password: to log in on another device, go to ' + login + ' and we\'ll email you a link.\n\n' + stepsText +
+    '\n\nDioba Sync is in an early beta: expect bugs, and check every amount yourself before you pay anyone. Questions or something broken? Reply to this email.\n\nDioba · dioba.app';
+  const html = frame({
+    title: subject, preheader: 'The account for ' + studio + ' is ready. Here\'s how to get started.',
+    body: h1('Welcome to Dioba Sync') +
+      p('The account for <b style="color:' + C.ink + '">' + esc(studio) + '</b> (' + esc(email) + ') is ready.') +
+      button(open, 'Open Dioba Sync') + stepsHtml +
+      p('There\'s no password: to log in on another device, go to <a href="' + login + '" style="color:' + C.primary + '">dioba.app/studio/login</a> and we\'ll email you a link.') +
+      p('<b style="color:' + C.ink + '">Early beta:</b> Dioba Sync is brand new, so expect bugs. Check every amount yourself before you pay anyone, and reply to this email if something looks wrong.'),
+    footer: 'You got this because you created a Dioba Sync account with this address.<br>' + dioFooter
+  });
+  return { subject, text, html };
+}
+
 /** The beta invite an admin sends when adding an account. */
 function invite({ studio, link, hours }) {
   const subject = 'You\'re in: your Dioba Sync beta account';
   const days = Math.round(hours / 24);
   const valid = days >= 2 ? days + ' days' : hours + ' hours';
-  const steps = ['Add your revenue: type a month, import a store\'s sales report, or connect Steam.', 'Add the people you pay and their deal.', 'Check a month and send everyone their statement.'];
   const text = 'Welcome to the Dioba Sync beta\n\nThere\'s an account for ' + studio.name + ' (' + studio.email + '). Open this link to log in:\n' + link +
     '\n\nThe link works once, for ' + valid + '. After that, log in any time at https://dioba.app/studio/login with this email; there\'s no password.\n\n' +
-    'Getting started:\n' + steps.map((s, i) => (i + 1) + '. ' + s).join('\n') +
+    stepsText +
     '\n\nQuestions or something broken? Reply to this email.\n\nDioba · dioba.app';
-  const list = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">' + steps.map((s, i) =>
-    '<tr><td valign="top" style="padding:0 12px 10px 0"><div style="width:24px;height:24px;border-radius:12px;background:' + C.tint + ';color:' + C.primary + ';font:700 13px/24px ' + FONT + ';text-align:center">' + (i + 1) + '</div></td>' +
-    '<td style="padding:2px 0 10px;font:15px/1.5 ' + FONT + ';color:' + C.soft + '">' + esc(s) + '</td></tr>').join('') + '</table>';
+  const list = stepsHtml;
   const html = frame({
     title: subject, preheader: 'There\'s a Dioba Sync account for ' + studio.name + '. Log in with one click.',
     body: h1('Welcome to the Dioba Sync beta') +
@@ -176,4 +199,4 @@ function paid({ studio, member, game, month, total, currency, date, method, link
   return { subject, text, html };
 }
 
-module.exports = { login, signup, invite, memberInvite, statement, paid, frame };
+module.exports = { login, signup, welcome, invite, memberInvite, statement, paid, frame };
