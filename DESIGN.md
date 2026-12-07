@@ -81,7 +81,6 @@ Two giant words, "FAIR" (ink) and "SHARE" (caramel), across the top. The 3D payo
 ## Motion
 
 - **The landing stage** (`assets/intro3d.js`, three.js served from `assets/vendor/`): the one big moment. A jar of the month's revenue pays out coins and notes onto each person's pedestal, then the band shrinks and the logo builds itself from its share wedges. Amounts come from the calculator engine, never typed.
-- Intro animation: rendered pixelized (low-res target, nearest upscale, edge outlines).
 - **The live ledger** under the hero plays January to August once, with pause, replay and month tabs.
 - Everything else is quiet: no fade-in on scroll, no hover animations on cards.
 - `prefers-reduced-motion`: no animation at all; the stage shows the logo banner and the ledger shows August.

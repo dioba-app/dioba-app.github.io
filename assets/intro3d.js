@@ -9,23 +9,8 @@
  *
  * Look: a stylised game. Toon shading with ink outlines, chunky shapes in each person's colour,
  * squash and stretch on every landing, a cheer at the end.
- * Rendered as pixel art: the scene is drawn into a small render target (one texel per 2 or 3 CSS pixels),
- * outlined from its depth and normals, posterised, then scaled up with nearest-neighbour sampling.
- * The "+€" pop-ups are drawn on top at full resolution in a pixel font, so they stay readable.
  */
 import * as THREE from './vendor/three.module.min.js';
-
-// The pop-ups' pixel font (Press Start 2P, OFL, assets/fonts). Loaded once per page, kept across replays.
-var PIXEL_FONT = 'Press Start 2P';
-var pixelFont = null;
-function loadPixelFont() {
-  if (pixelFont || !window.FontFace || !document.fonts) return;
-  try {
-    pixelFont = new FontFace(PIXEL_FONT, 'url(' + new URL('./fonts/press-start-2p-latin.woff2', import.meta.url).href + ')');
-    document.fonts.add(pixelFont);
-    pixelFont.load().catch(function () {});
-  } catch (e) { pixelFont = null; }
-}
 
 export function run(opts) {
   var host = opts.host, hud = opts.hud;
@@ -73,29 +58,21 @@ export function run(opts) {
   // ?capture=1 keeps each frame readable so a frame can be saved for review (development only)
   var capture = /[?&]capture=1(&|$)/.test(location.search);
   var renderer;
-  // No antialiasing: every edge is a hard pixel edge of the small render target
-  try { renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture }); }
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: capture }); }
   catch (e) { return null; }
   var W = host.clientWidth || window.innerWidth, H = host.clientHeight || 500;
   var small = Math.min(W, H) < 600;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.75 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;          // flat, saturated colour
-  renderer.domElement.style.imageRendering = 'pixelated';   // if the canvas is scaled to the screen, keep its pixels square
   host.appendChild(renderer.domElement);
   if (capture) window.__diobaCanvas = renderer.domElement;
-  loadPixelFont();
 
   var scene = new THREE.Scene();
   scene.background = null;   // transparent: the page's headline shows behind the scene
-  // Layers: 0 = solid models (also drawn in the normal pass that finds creases), 1 = drawn but left out of the
-  // normal pass (glass, shadows, sparkles, ink shells), 2 = text: the jar label and the pop-ups (drawn last, at full resolution)
-  var L_FLAT = 1, L_POP = 2;
-  var amb = new THREE.AmbientLight(0xffffff, 1.35);
-  amb.layers.enable(L_POP); scene.add(amb);    // lights obey layers too: the label is lit in its own pass
+  scene.add(new THREE.AmbientLight(0xffffff, 1.35));
   var sun = new THREE.DirectionalLight(0xffffff, 2.0);
   sun.position.set(-4, 9, 6);
-  sun.layers.enable(L_POP);
   scene.add(sun);
 
   // ---------- Materials ----------
@@ -108,7 +85,6 @@ export function run(opts) {
   function outline(mesh, sx, sy, sz) {
     var o = new THREE.Mesh(mesh.geometry, inkMat);
     o.scale.set(sx, sy === undefined ? sx : sy, sz === undefined ? sx : sz);
-    o.layers.set(L_FLAT);
     mesh.add(o); return o;
   }
   function canvasTex(w, h, draw) {
@@ -140,7 +116,7 @@ export function run(opts) {
   var blobGeo = new THREE.PlaneGeometry(1, 1);
   function blob(size) {
     var b = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
-    b.rotation.x = -Math.PI / 2; b.position.y = 0.004; b.scale.setScalar(size); b.renderOrder = -1; b.layers.set(L_FLAT); scene.add(b); return b;
+    b.rotation.x = -Math.PI / 2; b.position.y = 0.004; b.scale.setScalar(size); b.renderOrder = -1; scene.add(b); return b;
   }
 
   // ---------- Layout ----------
@@ -179,36 +155,33 @@ export function run(opts) {
       transparent: true, depthWrite: false, side: side
     });
   }
-  var jarBack = new THREE.Mesh(jarGeo, glassMat(0.16, 0, THREE.BackSide)); jarBack.renderOrder = 1; jarBack.layers.set(L_FLAT); jar.add(jarBack);
-  var jarFront = new THREE.Mesh(jarGeo, glassMat(0.2, 1, THREE.FrontSide)); jarFront.renderOrder = 2; jarFront.layers.set(L_FLAT); jar.add(jarFront);
+  var jarBack = new THREE.Mesh(jarGeo, glassMat(0.16, 0, THREE.BackSide)); jarBack.renderOrder = 1; jar.add(jarBack);
+  var jarFront = new THREE.Mesh(jarGeo, glassMat(0.2, 1, THREE.FrontSide)); jarFront.renderOrder = 2; jar.add(jarFront);
   var lip = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.075, 16, 72), toon({ color: 0xE3F5FA }));
   lip.rotation.x = Math.PI / 2; lip.position.y = 2.9; jar.add(lip);
   var lipInk = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.1, 12, 72), inkMat);
-  lipInk.rotation.x = Math.PI / 2; lipInk.position.y = 2.9; lipInk.layers.set(L_FLAT); jar.add(lipInk);
+  lipInk.rotation.x = Math.PI / 2; lipInk.position.y = 2.9; jar.add(lipInk);
 
-  // Label with the Dioba logo, with an ink border. A small texture (about 2 CSS pixels per texel on screen, square
-  // on the jar), sampled nearest, and drawn with the pop-ups on top of the pixel picture so the logo stays readable.
-  var LBL_W = 72, LBL_H = 32;
+  // Label with the Dioba logo, with an ink border
   function labelPaper(g) {
-    g.fillStyle = '#FFFDF7'; g.fillRect(0, 0, LBL_W, LBL_H);
-    g.fillStyle = '#1A2740'; g.fillRect(0, 0, LBL_W, 1); g.fillRect(0, LBL_H - 1, LBL_W, 1); g.fillRect(0, 0, 1, LBL_H); g.fillRect(LBL_W - 1, 0, 1, LBL_H);
+    g.fillStyle = '#FFFDF7'; g.fillRect(0, 0, 1024, 256);
+    g.fillStyle = '#1A2740'; g.fillRect(0, 0, 1024, 10); g.fillRect(0, 246, 1024, 10); g.fillRect(0, 0, 10, 256); g.fillRect(1014, 0, 10, 256);
   }
-  var labelTex = canvasTex(LBL_W, LBL_H, function (g) {
+  var labelTex = canvasTex(1024, 256, function (g) {
     labelPaper(g);
     g.fillStyle = '#1A2740'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '800 13px ' + font; g.fillText('dioba', LBL_W / 2, LBL_H / 2 + 1);
+    g.font = '800 104px ' + font; g.fillText('dioba', 512, 132);
   });
-  labelTex.minFilter = labelTex.magFilter = THREE.NearestFilter; labelTex.generateMipmaps = false;
   var logoImg = new Image();
   logoImg.onload = function () {
-    var g = labelTex.image.getContext('2d'), lh = 13, lw = Math.round(lh * 318 / 92);
+    var g = labelTex.image.getContext('2d'), lh = 124, lw = lh * 318 / 92;
     labelPaper(g);
-    g.drawImage(logoImg, Math.round((LBL_W - lw) / 2), Math.round((LBL_H - lh) / 2), lw, lh);
+    g.drawImage(logoImg, 512 - lw / 2, 128 - lh / 2, lw, lh);
     labelTex.needsUpdate = true;
   };
   logoImg.src = new URL('./logo.svg', import.meta.url).href;
   var label = new THREE.Mesh(new THREE.CylinderGeometry(1.062, 1.062, 0.78, 72, 1, true, -0.85, 1.7), toon({ map: labelTex }));
-  label.position.y = 1.08; label.renderOrder = 3; label.layers.set(L_POP); jar.add(label);
+  label.position.y = 1.08; label.renderOrder = 3; jar.add(label);
 
   // Coins inside the jar (an instanced pile that drains from the top as the jar pours)
   var inside = [];
@@ -338,8 +311,7 @@ export function run(opts) {
     var rightLimit = w - (copyBox ? leftLimit : w * (portrait ? 0.05 : 0.04));
     // Centre the scene in the free space (beside the amount, above the name cards)
     var cx = (leftLimit + rightLimit) / 2 - w / 2, cy = (topLimit + bottomLimit) / 2 - h / 2;
-    viewCX = cx; viewCY = cy;
-    camera.setViewOffset(w, h, -cx, -cy, w, h);
+    if (Math.abs(cx) > 0.5 || Math.abs(cy) > 0.5) camera.setViewOffset(w, h, -cx, -cy, w, h); else camera.clearViewOffset();
     var v = new THREE.Vector3();
     var pts = [];
     list.forEach(function (x, i) {
@@ -367,167 +339,25 @@ export function run(opts) {
     for (var i = 0; i < 30; i++) { var mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
     baseDist = hi;
   }
-  // ---------- Pixel rendering ----------
-  // 1. the scene (layers 0 and 1) into rtScene, a small target with a depth texture
-  // 2. the solid models (layer 0) with normals as colours into rtNormal
-  // 3. outlines, crease highlights, posterising and dither, still at the small size, into rtPost
-  // 4. rtPost scaled up to the canvas, each texel a PX x PX block of CSS pixels; then the pop-ups on top
-  var PX = 5, cssW = W, cssH = H, lowW = 1, lowH = 1, viewW = W, viewH = H, viewCX = 0, viewCY = 0;
-  var halfFloat = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
-  function lowTarget(o) {
-    return new THREE.WebGLRenderTarget(1, 1, Object.assign({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }, o));
-  }
-  var rtScene = lowTarget({ type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, depthTexture: new THREE.DepthTexture(1, 1) });
-  var rtNormal = lowTarget({});
-  var rtPost = lowTarget({ depthBuffer: false });
-  var normalMat = new THREE.MeshNormalMaterial();
-  // One triangle that covers the screen
-  var quadGeo = new THREE.BufferGeometry();
-  quadGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  var quadVert = 'varying vec2 vUv;\nvoid main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-  function hex3(h) { return new THREE.Color().setHex(h, THREE.LinearSRGBColorSpace); }   // sRGB values as written, for the shader
-  var postMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tColor: { value: rtScene.texture }, tDepth: { value: rtScene.depthTexture }, tNormal: { value: rtNormal.texture },
-      texel: { value: new THREE.Vector2(1, 1) }, cNear: { value: 0.1 }, cFar: { value: 100 },
-      depthEdge: { value: 0.72 }, normalEdge: { value: 0.3 }, levels: { value: 12 }, dither: { value: 0.4 },
-      ink: { value: hex3(0x1E1410) },
-      // brand colours: caramel, espresso, cream, the four segment colours. Pixels close to one come out exactly that colour.
-      brand: { value: [0xD98B52, 0x2B1E17, 0xEFE7DC, 0x8E52A0, 0x2C9A9B, 0xE0A43A, 0x7D8BA3].map(hex3) }
-    },
-    vertexShader: quadVert,
-    fragmentShader: [
-      'uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tNormal;',
-      'uniform vec2 texel; uniform float cNear; uniform float cFar; uniform float depthEdge; uniform float normalEdge; uniform float levels; uniform float dither;',
-      'uniform vec3 ink; uniform vec3 brand[7]; varying vec2 vUv;',
-      'float viewZ(vec2 uv){ float d = textureLod(tDepth, uv, 0.0).r; return cNear * cFar / (cFar - d * (cFar - cNear)); }',
-      'vec3 toSRGB(vec3 c){ c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }',
-      // the scene target holds linear, premultiplied colour; work in straight sRGB
-      'vec4 colourAt(vec2 uv){ vec4 s = textureLod(tColor, uv, 0.0); return s.a > 0.0 ? vec4(toSRGB(s.rgb / s.a), s.a) : vec4(0.0); }',
-      'float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }',
-      'float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }',
-      'void main(){',
-      '  vec4 c = colourAt(vUv);',
-      '  if (c.a < 0.02) { gl_FragColor = vec4(0.0); return; }',
-      '  float z = viewZ(vUv); vec4 n4 = textureLod(tNormal, vUv, 0.0); vec3 n = n4.rgb * 2.0 - 1.0;',
-      '  float silhouette = 0.0, crease = 0.0, grad = 0.0, thr = 0.1 + 0.012 * z;',
-      '  vec2 ox = vec2(texel.x, 0.0), oy = vec2(0.0, texel.y);',
-      // a neighbour well behind this pixel, and not just a sloping surface (the opposite neighbour would be as far in
-      // front): this pixel is on the object's outline. Testing for a jump, not a slope, keeps grazing surfaces from flickering.
-      '  float zl = viewZ(vUv - ox), zr = viewZ(vUv + ox), zd = viewZ(vUv - oy), zu = viewZ(vUv + oy);',
-      '  if ((max(zl, zr) - z > thr && zl + zr - 2.0 * z > thr) || (max(zd, zu) - z > thr && zd + zu - 2.0 * z > thr)) silhouette = 1.0;',
-      '  for (int i = 0; i < 4; i++) {',
-      '    vec2 o = i == 0 ? -ox : i == 1 ? ox : i == 2 ? -oy : oy;',
-      '    float zn = i == 0 ? zl : i == 1 ? zr : i == 2 ? zd : zu;',
-      // a neighbour on the same surface facing well away: a crease. Only the upper-facing side lights up, with a
-      // margin, so the highlight does not hop from side to side as the camera turns.
-      '    vec4 m4 = textureLod(tNormal, vUv + o, 0.0);',
-      '    if (n4.a > 0.5 && m4.a > 0.5 && abs(zn - z) < thr) { vec3 m = m4.rgb * 2.0 - 1.0;',
-      '      if (dot(n, m) < 0.85 && dot(n - m, vec3(0.2, 1.0, 0.3)) > 0.15) crease = 1.0; }',
-      '    vec4 cn = colourAt(vUv + o);',
-      '    grad = max(grad, max(abs(cn.a - c.a), dot(abs(cn.rgb - c.rgb), vec3(0.3333))));',
-      '  }',
-      '  vec3 col = c.rgb;',
-      '  if (silhouette > 0.0) col = mix(col, ink, depthEdge);',
-      '  else if (crease > 0.0) col = min(col * (1.0 + normalEdge), 1.0);',
-      // brand colours stay exact; everything else is posterised, with a light ordered dither on soft gradients only
-      '  float best = 1.0; vec3 snap = col;',
-      '  for (int i = 0; i < 7; i++) { float d = distance(col, brand[i]); if (d < best) { best = d; snap = brand[i]; } }',
-      '  float s = levels - 1.0;',
-      '  float dith = (grad > 0.004 && grad < 0.06 && silhouette == 0.0 && c.a > 0.97) ? (bayer4(gl_FragCoord.xy) - 0.5) * dither : 0.0;',
-      '  col = best < 0.04 ? snap : floor(col * s + 0.5 + dith) / s;',
-      // soft shadows and glass: alpha in hard steps, no dither (dithered alpha scatters stray pixels)
-      '  float a = c.a > 0.97 ? 1.0 : floor(c.a * s + 0.5) / s;',
-      '  if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }',
-      '  gl_FragColor = vec4(col * a, a);',     // premultiplied, like the canvas
-      '}'
-    ].join('\n'),
-    depthTest: false, depthWrite: false, blending: THREE.NoBlending
-  });
-  // The upscale also copies the small depth into the canvas, block by block, so the label drawn on top hides behind coins
-  var upMat = new THREE.ShaderMaterial({
-    uniforms: { tPost: { value: rtPost.texture }, tDepth: { value: rtScene.depthTexture }, lowSize: { value: new THREE.Vector2(1, 1) }, block: { value: 5 }, bufH: { value: 1 } },
-    vertexShader: quadVert,
-    fragmentShader: [
-      'uniform sampler2D tPost; uniform sampler2D tDepth; uniform vec2 lowSize; uniform float block; uniform float bufH; varying vec2 vUv;',
-      'void main(){',
-      '  vec2 cell = floor(vec2(gl_FragCoord.x, bufH - gl_FragCoord.y) / block);',   // counted from the top left
-      '  vec2 uv = vec2(cell.x + 0.5, lowSize.y - cell.y - 0.5) / lowSize;',
-      '  gl_FragColor = textureLod(tPost, uv, 0.0);',
-      '  gl_FragDepth = textureLod(tDepth, uv, 0.0).r;',
-      '}'
-    ].join('\n'),
-    depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, blending: THREE.NoBlending
-  });
-  var quad = new THREE.Mesh(quadGeo, postMat); quad.frustumCulled = false;
-  var postScene = new THREE.Scene(); postScene.add(quad);
-  var postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  postMat.uniforms.cNear.value = camera.near; postMat.uniforms.cFar.value = camera.far;
-
-  function draw() {
-    renderer.setRenderTarget(rtScene);
-    camera.layers.mask = 1 | (1 << L_FLAT);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(rtNormal);
-    camera.layers.mask = 1;
-    scene.overrideMaterial = normalMat;
-    renderer.render(scene, camera);
-    scene.overrideMaterial = null;
-    renderer.setRenderTarget(rtPost);
-    quad.material = postMat; renderer.render(postScene, postCam);
-    renderer.setRenderTarget(null);
-    quad.material = upMat; renderer.render(postScene, postCam);
-    if (jar.visible || popups.length) {
-      // the camera's window is a little larger than the canvas (whole texels), so the viewport is too, anchored top left
-      renderer.autoClear = false;
-      camera.layers.mask = 1 << L_POP;
-      renderer.setViewport(0, cssH - viewH, viewW, viewH);
-      renderer.render(scene, camera);
-      renderer.setViewport(0, 0, cssW, cssH);
-      renderer.autoClear = true;
-    }
-    camera.layers.mask = 1;
-  }
-  // No camera snapping to the texel grid: the camera orbits a fixed look-at point, so sideways and up in its own
-  // frame it is always exactly on the grid there; snapping to a world grid instead measurably doubled the flicker.
-
   function resize() {
     var w = host.clientWidth || window.innerWidth, h = host.clientHeight || 500;
-    cssW = w; cssH = h;
     renderer.setSize(w, h, false);
     renderer.domElement.style.height = h + 'px';
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    // 2 CSS pixels per texel on phones, 3 elsewhere; the small target covers the canvas in whole texels
-    PX = w < 600 ? 2 : 3;
-    lowW = Math.ceil(w / PX); lowH = Math.ceil(h / PX); viewW = lowW * PX; viewH = lowH * PX;
-    rtScene.setSize(lowW, lowH); rtNormal.setSize(lowW, lowH); rtPost.setSize(lowW, lowH);
-    postMat.uniforms.texel.value.set(1 / lowW, 1 / lowH);
-    upMat.uniforms.lowSize.value.set(lowW, lowH);
-    upMat.uniforms.block.value = PX * renderer.getPixelRatio();
-    upMat.uniforms.bufH.value = renderer.domElement.height;
     fit(w, h);
-    camera.setViewOffset(w, h, -viewCX, -viewCY, viewW, viewH);
   }
   window.addEventListener('resize', resize);
 
   // ---------- Pop-ups: "+€612.50" over a stand when a coin lands ----------
   var popups = [];
-  // Pixel font at 16px (2 canvas pixels per font pixel), a white outline one font pixel wide, sampled nearest
-  var POP_W = 176, POP_H = 44, POP_FONT = 16;
   function popup(x, value, t) {
-    var text = '+' + money(value);
-    var tex = canvasTex(POP_W, POP_H, function (g) {
-      var pixel = !!pixelFont && pixelFont.status === 'loaded';
-      g.font = pixel ? POP_FONT + 'px "' + PIXEL_FONT + '"' : '800 22px ' + font;
-      g.textBaseline = 'top';
-      var tx = Math.round((POP_W - g.measureText(text).width) / 2), ty = Math.round((POP_H - POP_FONT) / 2) + 1, k = 2;
-      g.fillStyle = '#ffffff';
-      for (var ox = -k; ox <= k; ox += k) for (var oy = -k; oy <= k; oy += k) if (ox || oy) g.fillText(text, tx + ox, ty + oy);
-      g.fillStyle = x.css; g.fillText(text, tx, ty);
+    var tex = canvasTex(512, 128, function (g) {
+      g.font = '800 78px ' + font; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineJoin = 'round'; g.lineWidth = 20; g.strokeStyle = '#ffffff'; g.strokeText('+' + money(value), 256, 66);
+      g.fillStyle = x.css; g.fillText('+' + money(value), 256, 66);
     });
-    tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false;
-    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-    s.renderOrder = 10; s.layers.set(L_POP); scene.add(s);
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    s.renderOrder = 10; scene.add(s);
     var top = STAND_TOP + x.stack * COIN_H;
     // a newer pop-up replaces the one still rising over the same stand
     popups.forEach(function (o) { if (o.who === x) o.t0 = Math.min(o.t0, t - 0.55); });
@@ -548,7 +378,7 @@ export function run(opts) {
       var an = i / 10 * Math.PI * 2 + rnd() * 0.4, sp = 1.4 + rnd() * 1.2;
       var mat = new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false });
       mat.rotation = rnd() * Math.PI;
-      var s = new THREE.Sprite(mat); s.renderOrder = 9; s.layers.set(L_FLAT); scene.add(s);
+      var s = new THREE.Sprite(mat); s.renderOrder = 9; scene.add(s);
       stars.push({ s: s, t0: t, p: new THREE.Vector3(x.group.position.x, top + 0.2, x.group.position.z),
         v: new THREE.Vector3(Math.cos(an) * sp, 3.2 + rnd() * 1.6, Math.sin(an) * sp), spin: (rnd() - 0.5) * 8, size: 0.2 + rnd() * 0.14 });
     }
@@ -655,7 +485,6 @@ export function run(opts) {
           scene.remove(f.shadow); f.shadow.material.dispose();
           x.group.add(f.mesh);                                         // the stack now moves with its stand
           f.mesh.position.copy(f.local); f.mesh.quaternion.copy(f.finalQ); f.mesh.scale.setScalar(1);
-          f.mesh.children[0].visible = false;   // in a stack, each coin's ink shell would only show as stray dark pixels
           x.got = Math.round((x.got + f.q.v) * 100) / 100;
           x.hitT = t; x.stack++;
           sfx('coin', { stack: x.stack });
@@ -674,11 +503,9 @@ export function run(opts) {
     for (var pi = popups.length - 1; pi >= 0; pi--) {
       var pp = popups[pi], u = (t - pp.t0) / 0.75;
       if (u >= 1) { scene.remove(pp.s); pp.s.material.map.dispose(); pp.s.material.dispose(); popups.splice(pi, 1); continue; }
-      pp.s.position.set(pp.x, pp.y + 0.8 * easeOut(u), pp.z);
-      // never smaller on screen than one CSS pixel per font pixel (POP_H / 2 CSS pixels tall), so phones can read it
-      var minH = POP_H / 2 * 2 * camera.position.distanceTo(pp.s.position) * Math.tan(camera.fov * Math.PI / 360) / cssH;
-      var sc = Math.max(portrait ? 0.36 : 0.52, minH) * backOut(u / 0.22);
+      var sc = (portrait ? 0.36 : 0.52) * backOut(u / 0.22);
       pp.s.scale.set(sc * 4, sc, 1);
+      pp.s.position.set(pp.x, pp.y + 0.8 * easeOut(u), pp.z);
       pp.s.material.opacity = 1 - clamp01((u - 0.65) / 0.35);
     }
     for (var si = stars.length - 1; si >= 0; si--) {
@@ -706,11 +533,11 @@ export function run(opts) {
     // Cards sit in a row along the bottom, each under its stand
     if (!portrait) list.forEach(function (x) {
       vproj.set(x.group.position.x, 0, x.group.position.z).project(camera);
-      x.card.style.left = ((vproj.x + 1) / 2 * viewW / cssW * 100) + '%';   // the camera's window is viewW wide
+      x.card.style.left = ((vproj.x + 1) / 2 * 100) + '%';
       x.card.style.top = rowTop + 'px';
     });
 
-    draw();
+    renderer.render(scene, camera);
     if (!renderer.domElement.classList.contains('ready')) renderer.domElement.classList.add('ready');
   }
 
@@ -727,8 +554,6 @@ export function run(opts) {
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (mm) { if (mm.map) mm.map.dispose(); mm.dispose(); });
     });
     ramp.dispose();
-    rtScene.depthTexture.dispose(); rtScene.dispose(); rtNormal.dispose(); rtPost.dispose();
-    normalMat.dispose(); postMat.dispose(); upMat.dispose(); quadGeo.dispose();
     renderer.dispose(); renderer.forceContextLoss();
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
   }
