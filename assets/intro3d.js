@@ -208,8 +208,8 @@ export function run(opts) {
   var jarBlob = blob(2.9);
 
   // ---------- Pip, Dioba's mascot, hiding behind the jar ----------
-  // The same Pip as in Dioba's videos. He stands on the stage from the start; the jar full of coins drops
-  // in front of him and hides him, and the coins pouring out reveal him again. After the cheer he crouches
+  // The same Pip as in Dioba's videos. He rides the jar down, holding on to its rim; the thump shakes him off
+  // behind it, the coins in the jar hide him, and the coins pouring out reveal him again. After the cheer he crouches
   // behind the jar, which is glass, so you can still see him. Now and then he peeks out: round the side
   // with a little wave, up over the rim, or he notices you looking and ducks lower.
   var PIP_Z = JAR_Z - 1.9, PIP_S = 1.3;
@@ -286,17 +286,25 @@ export function run(opts) {
     smile.visible = !f.o; oMouth.visible = !!f.o;
   }
   // During the payout (t = seconds into the intro)
-  var ip = { x: 0, y: 0, ry: 0, sq: 1, arm: [-0.35, 0.35], f: null };
+  var ip = { x: 0, y: 0, z: 0, ry: 0, lz: 0, sq: 1, arm: [-0.35, 0.35], armX: [0, 0], f: null };
   function mix(a, b, k) { return a + (b - a) * k; }
+  var HANG_Z = JAR_Z - 1.5, HANG_Y = 1.9;      // where he holds on: just behind the rim, eyes over it
   function introPose(t) {
-    var f = { lid: 0, lx: 0, ly: 0, brow: 0.2, o: false }, sq = 1, y = 0, ry = 0, a = 0;
-    // the jar falls: he looks up at it, eyes wide
-    var up = clamp01((t - (T_DROP - 0.2)) / 0.2) * (1 - clamp01((t - T_LAND) / 0.25));
-    f.ly = up; f.lid = -0.1 * up; f.brow = 0.2 + 0.8 * up; f.o = up > 0.5;
-    // it lands in front of him: he flinches and squeezes his eyes shut
-    var fl = arc(clamp01((t - T_LAND) / 0.5));
+    var f = { lid: 0, lx: 0, ly: 0, brow: 0.2, o: false }, sq = 1, y = 0, z = PIP_Z, ry = 0, lz = 0, a = 0, ax = 0;
+    var LET_GO = 0.32;                         // seconds from the thump until he is on the ground
+    if (t < T_LAND + LET_GO) {
+      // he rides the jar down, holding on to the rim, eyes wide; the thump shakes him off and he drops behind it
+      var q = clamp01((t - T_LAND) / LET_GO);
+      y = t < T_LAND ? jarMotion(t).y + HANG_Y : HANG_Y * (1 - q * q);
+      z = mix(HANG_Z, PIP_Z, q);
+      lz = 0.1 * Math.sin(t * 22) * (1 - q);   // dangling
+      f = { lid: -0.1, lx: 0, ly: 0.35 * (1 - q), brow: 1, o: true };
+      a = 1 - q; ax = -0.5 * (1 - q);
+    }
+    // on the ground: he flinches and squeezes his eyes shut
+    var fl = arc(clamp01((t - T_LAND - LET_GO) / 0.5));
     sq -= 0.12 * fl;
-    if (fl > 0.25) { f.lid = 0.9; f.o = false; f.brow = 0.6; }
+    if (fl > 0.25) { f.lid = 0.9; f.o = false; f.brow = 0.6; f.ly = 0; }
     // the coins fly out to the stands: he follows them with his eyes
     if (t > T_TIP) {
       var w = clamp01((t - T_TIP) / 0.3) * (1 - clamp01((t - T_DONE) / 0.3));
@@ -307,19 +315,19 @@ export function run(opts) {
     var hv = (t - T_HOP) / 0.5;
     if (hv > -0.3 && hv < 0) sq -= 0.1 * Math.sin(Math.PI / 2 * (hv + 0.3) / 0.3);
     else if (hv >= 0 && hv < 1) { y = 0.6 * arc(hv); sq = 1.06 - 0.06 * hv; }
-    a = clamp01((t - T_HOP + 0.1) / 0.2) * (1 - clamp01((t - T_HOP - 0.75) / 0.25));
-    if (a > 0) { f.lid = 0; f.o = false; f.brow = 0.7; f.ly = 0.2; f.lx = 0; }
+    var c = clamp01((t - T_HOP + 0.1) / 0.2) * (1 - clamp01((t - T_HOP - 0.75) / 0.25));
+    if (c > 0) { a = Math.max(a, c); f.lid = 0; f.o = false; f.brow = 0.7; f.ly = 0.2; f.lx = 0; }
     // then he hides: crouches and squints off to one side (the pose he keeps between peeks)
     var h = ease(clamp01((t - (T_END - 0.3)) / 0.8));
     sq = mix(sq, 0.9, h);
     f.lid = mix(f.lid, HIDE.lid, h); f.lx = mix(f.lx, HIDE.lx * sideSign, h); f.ly = mix(f.ly, HIDE.ly, h); f.brow = mix(f.brow, 0, h);
-    ip.x = 0; ip.y = y; ip.ry = ry * (1 - h); ip.sq = sq; ip.f = f;
-    ip.arm = [-(0.35 + 2.2 * a), 0.35 + 2.2 * a];
+    ip.x = 0; ip.y = y; ip.z = z; ip.ry = ry * (1 - h); ip.lz = lz; ip.sq = sq; ip.f = f;
+    ip.arm = [-(0.35 + 2.2 * a), 0.35 + 2.2 * a]; ip.armX = [ax, ax];
   }
   // A peek: { kind: 'side' | 'top' | 'caught', side: -1 | 1, u: seconds since it started, dur }
   var HIDE = { lid: 0.42, lx: -0.8, ly: -0.2, brow: 0, o: false };   // hiding: squinting off to one side
   function pipPose(p) {
-    var x = 0, y = 0, lz = 0, ry = 0, sq = 0.9, f = Object.assign({}, HIDE), arm = [-0.35, 0.35], armX = [0, 0];
+    var x = 0, y = 0, z = PIP_Z, lz = 0, ry = 0, sq = 0.9, f = Object.assign({}, HIDE), arm = [-0.35, 0.35], armX = [0, 0];
     f.lx = HIDE.lx * (p ? 1 : sideSign);
     if (p) {
       var u = p.u, d = p.dur, s = p.side;
@@ -342,7 +350,7 @@ export function run(opts) {
         if (u > 1.7 && u < 1.85) f.lid = 1;
       } else if (p.kind === 'intro') {
         introPose(u);
-        x = ip.x; y = ip.y; ry = ip.ry; sq = ip.sq; arm = ip.arm; f = ip.f;
+        x = ip.x; y = ip.y; z = ip.z; ry = ip.ry; lz = ip.lz; sq = ip.sq; arm = ip.arm; armX = ip.armX; f = ip.f;
       } else {
         // caught: looks straight at you, eyes wide, then sinks lower and squints off again
         var c = Math.min(clamp01(u / 0.15), 1 - clamp01((u - 0.95) / 0.2));
@@ -353,9 +361,9 @@ export function run(opts) {
       }
       ringSpin.rotation.z = u * 1.6;
     }
-    pip.position.set(x, y, PIP_Z);
+    pip.position.set(x, y, z);
     feet.forEach(function (ft) { ft.visible = y < 0.8; });        // tucked up while he hangs on the rim
-    pipBlob.visible = pip.visible; pipBlob.position.x = x; pipBlob.scale.setScalar(1.5 / (1 + 0.5 * y));
+    pipBlob.visible = pip.visible; pipBlob.position.x = x; pipBlob.position.z = z; pipBlob.scale.setScalar(1.5 / (1 + 0.5 * y));
     lean.rotation.z = lz; pbody.rotation.y = ry;
     pbody.scale.set(1 + 0.4 * (1 - sq), sq, 1 + 0.4 * (1 - sq));
     arms.forEach(function (a, i) { a.rotation.z = arm[i]; a.rotation.x = armX[i]; });
@@ -616,7 +624,7 @@ export function run(opts) {
 
     // The jar
     jar.visible = t >= T_DROP;
-    pip.visible = true; pipPose({ kind: 'intro', side: 1, u: t, dur: 0 });
+    pip.visible = t >= T_DROP; pipPose({ kind: 'intro', side: 1, u: t, dur: 0 });
     var jm = jarMotion(t);
     jar.position.y = jm.y;
     var sxz = 1 + 0.5 * (1 - jm.sy);
