@@ -308,6 +308,26 @@ export function run(opts) {
         ry = 0.25 * look * clamp01(r); f.lx = 0.8 * look * clamp01(r); f.ly = -0.3 * clamp01(r);
         f.lid = 0.42 * (1 - clamp01(r)); f.brow = 0.6 * clamp01(r);
         if (u > 1.7 && u < 1.85) f.lid = 1;
+      } else if (p.kind === 'enter') {
+        // tiptoes in from the side of the screen, scurries behind the jar, glances at you, then crouches down
+        var run = d - 0.75, q = clamp01(u / run), settle = clamp01((u - run) / 0.75);
+        var go = 1 - settle, dir = p.from > 0 ? 1 : -1;
+        x = p.from * (1 - q * (2 - q));
+        y = 0.14 * Math.abs(Math.sin(u * 13)) * (1 - q * q * q);
+        ry = -dir * 0.95 * go;
+        lz = dir * 0.14 * go;
+        sq = 1 - 0.06 * Math.abs(Math.cos(u * 13)) * go;
+        armX = [0.8 * Math.sin(u * 13) * go, -0.8 * Math.sin(u * 13) * go];
+        f.lx = -dir * 0.7 * go; f.ly = -0.1; f.lid = 0.1; f.brow = 0.3;
+        // the glance: a quick look straight at you, eyes wide ...
+        var g = arc(clamp01((u - run) / 0.4));
+        if (g > 0) { ry = -dir * 0.95 * (1 - clamp01((u - run) / 0.15)); f.lx = 0; f.ly = 0; f.lid = -0.1 * g; f.brow = g; f.o = g > 0.5; }
+        // ... then he crouches into hiding
+        var c2 = ease(clamp01((u - run - 0.35) / 0.4));
+        if (c2 > 0) {
+          sq = 1 - 0.1 * c2; f.o = false;
+          f.lid = 0.42 * c2; f.lx = HIDE.lx * sideSign * c2; f.ly = HIDE.ly * c2; f.brow = 0.3 * (1 - c2);
+        }
       } else {
         // caught: looks straight at you, eyes wide, then sinks lower and squints off again
         var c = Math.min(clamp01(u / 0.15), 1 - clamp01((u - 0.95) / 0.2));
@@ -327,6 +347,19 @@ export function run(opts) {
     setFace(f);
   }
   var lastPeek = '', sideSign = Math.random() < 0.5 ? -1 : 1, peeks = 0;
+  // The x where he starts his entrance: just past the right edge of the stage, so he walks in from off screen
+  function entryX() {
+    var v = new THREE.Vector3();
+    for (var ex = 2.5; ex < 30; ex += 0.25) {
+      v.set(ex - 0.9, 0.9, PIP_Z).project(camera);       // his near edge, at the middle of his body
+      if (v.x > 1.02) return ex;
+    }
+    return 30;
+  }
+  function enterPeek() {
+    var from = entryX();
+    return { kind: 'enter', side: 1, from: from, u: 0, dur: Math.min(3.2, 0.9 + from / 4.5) + 0.75 };
+  }
   function newPeek() {
     var pool = ['side', 'side', 'top', 'top', 'caught'].filter(function (k) { return k !== lastPeek; });
     var kind = peeks === 0 ? 'side' : pool[Math.floor(Math.random() * pool.length)];
@@ -687,8 +720,11 @@ export function run(opts) {
   }
   function startIdle() {
     idle = true; cancelAnimationFrame(raf);
-    pip.visible = true; pipPose(null);
-    sleep(1.4);
+    pip.visible = true;
+    peek = enterPeek(); pipPose(peek);
+    if (capture) return;
+    clock.getDelta();
+    raf = requestAnimationFrame(peekFrame);
   }
   function sleep(s) { clearTimeout(sleepTimer); if (!capture) sleepTimer = setTimeout(wake, s * 1000); }
   function wake() {
@@ -704,7 +740,7 @@ export function run(opts) {
       var done = peek.u >= peek.dur;
       pipPose(done ? null : peek);
       renderer.render(scene, camera);
-      if (done) { peek = null; sleep(3.5 + Math.random() * 4.5); }
+      if (done) { var first = peek.kind === 'enter'; peek = null; sleep(first ? 1.8 : 3.5 + Math.random() * 4.5); }
       else raf = requestAnimationFrame(peekFrame);
     } catch (e) { freeze(); }
   }
@@ -740,7 +776,10 @@ export function run(opts) {
     // __diobaPip(kind, side, seconds) draws Pip at that moment of a peek (after __diobaRenderAt has finished the payout)
     window.__diobaPip = function (kind, side, u) {
       pip.visible = true;
-      pipPose(kind ? { kind: kind, side: side, u: u, dur: { side: 2.6, top: 2.8, caught: 1.8 }[kind] } : null);
+      var p = null;
+      if (kind === 'enter') { p = enterPeek(); p.u = u; }
+      else if (kind) p = { kind: kind, side: side, u: u, dur: { side: 2.6, top: 2.8, caught: 1.8 }[kind] };
+      pipPose(p);
       renderer.render(scene, camera);
     };
   } else {
