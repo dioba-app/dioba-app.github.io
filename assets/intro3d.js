@@ -228,6 +228,11 @@ export function run(opts) {
   // face
   var face = new THREE.Group(); face.position.set(0, 0.8, 0.41); pbody.add(face);
   var ER = 0.135, eyes = [];
+  // Eyelids: a cap of skin over the top of the eye, from 0 (open) to 1 (shut), in 24 steps
+  var LID_STEPS = 24, lidGeos = [];
+  for (var li = 0; li <= LID_STEPS; li++) {
+    lidGeos.push(new THREE.SphereGeometry(ER * 1.07, 28, 16, 0, Math.PI * 2, 0, Math.max(0.001, Math.acos(1 - 2 * li / LID_STEPS))));
+  }
   [-1, 1].forEach(function (s) {
     var e = new THREE.Group(); e.position.set(s * 0.17, 0, 0); face.add(e);
     var white = new THREE.Mesh(new THREE.SphereGeometry(ER, 28, 18), pm(0xFFFFFF, { roughness: 0.25 })); white.scale.set(1, 1.15, 0.55); e.add(white);
@@ -235,11 +240,11 @@ export function run(opts) {
     pupil.position.z = ER * 0.42; pupil.scale.set(1, 1.1, 0.5); e.add(pupil);
     var glint = new THREE.Mesh(new THREE.SphereGeometry(ER * 0.16, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     glint.position.set(ER * 0.18, ER * 0.25, ER * 0.62); pupil.add(glint);
-    var lid = new THREE.Mesh(new THREE.SphereGeometry(ER * 1.08, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), skinLid);
-    lid.scale.set(1, 1.15, 0.6); e.add(lid);
+    var lid = new THREE.Mesh(lidGeos[0], skinLid); lid.visible = false;
+    lid.scale.set(1, 1.15, 0.75); e.add(lid);
     var brow = new THREE.Mesh(new THREE.CapsuleGeometry(ER * 0.18, ER * 1.1, 4, 10), pm(0x2B1E17));
     brow.rotation.z = Math.PI / 2; brow.position.set(0, ER * 1.55, ER * 0.35); e.add(brow);
-    eyes.push({ s: s, pupil: pupil, lid: lid, brow: brow });
+    eyes.push({ s: s, pupil: pupil, glint: glint, lid: lid, brow: brow });
     var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 10), pm(0xEFA07E, { roughness: 0.7 }));
     cheek.scale.set(1, 0.6, 0.3); cheek.position.set(s * 0.3, -0.22, -0.01); face.add(cheek);
   });
@@ -270,7 +275,9 @@ export function run(opts) {
   // Face controls: lid 0 open .. 1 closed, look x/y -1..1, brow raise, smile or an 'o' mouth
   function setFace(f) {
     eyes.forEach(function (e) {
-      e.lid.rotation.x = -1.95 + 3.2 * Math.max(-0.1, Math.min(1, f.lid));
+      var step = Math.round(clamp01(f.lid) * LID_STEPS);
+      e.lid.geometry = lidGeos[step]; e.lid.visible = step > 0;
+      e.pupil.visible = e.glint.visible = step < LID_STEPS * 0.75;      // nothing shows through a shut lid
       e.pupil.position.x = ER * 0.32 * f.lx; e.pupil.position.y = ER * 0.3 * f.ly;
       e.brow.position.y = ER * (1.55 + 0.5 * f.brow);
       e.brow.rotation.z = Math.PI / 2 - e.s * 0.15 * f.brow;
@@ -287,7 +294,7 @@ export function run(opts) {
       if (p.kind === 'side') {
         var k = Math.min(backOut(u / 0.42), 1 - ease((u - (d - 0.32)) / 0.28));
         x = s * 1.3 * k; y = 0.12 * k; lz = -s * 0.3 * k; ry = -s * 0.2 * k; sq = 0.9 + 0.1 * k;
-        f.lid = 0.42 - 0.3 * k; f.lx = -s * 0.5 * k; f.ly = 0; f.brow = 0.4 * k;
+        f.lid = 0.42 * (1 - clamp01(k)); f.lx = -s * 0.5 * k; f.ly = 0; f.brow = 0.4 * k;
         // a small wave with the outside hand
         var w = Math.min(clamp01((u - 0.55) / 0.2), 1 - clamp01((u - (d - 0.55)) / 0.2));
         var o = s > 0 ? 1 : 0;
@@ -299,7 +306,7 @@ export function run(opts) {
         arm = [-(0.35 + 2.2 * clamp01(r)), 0.35 + 2.2 * clamp01(r)]; armX = [-0.5 * clamp01(r), -0.5 * clamp01(r)];
         var look = Math.sin(Math.max(0, u - 0.7) * 2.2);
         ry = 0.25 * look * clamp01(r); f.lx = 0.8 * look * clamp01(r); f.ly = -0.3 * clamp01(r);
-        f.lid = 0.42 - 0.32 * clamp01(r); f.brow = 0.6 * clamp01(r);
+        f.lid = 0.42 * (1 - clamp01(r)); f.brow = 0.6 * clamp01(r);
         if (u > 1.7 && u < 1.85) f.lid = 1;
       } else {
         // caught: looks straight at you, eyes wide, then sinks lower and squints off again
@@ -716,6 +723,7 @@ export function run(opts) {
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (mm) { if (mm.map) mm.map.dispose(); mm.dispose(); });
     });
     ramp.dispose();
+    lidGeos.forEach(function (g) { g.dispose(); });
     renderer.dispose(); renderer.forceContextLoss();
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
   }
