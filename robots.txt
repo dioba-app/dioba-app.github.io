@@ -2,6 +2,12 @@
 User-agent: *
 Allow: /
 # The private parts: the web app, the admin page, the API and the visitor stats
+# ...except the app's public entry pages (log in, demo, the website's plan buttons): crawlers may visit them, and
+# each says noindex itself, so they never show up in search results
+Allow: /studio/$
+Allow: /studio/login
+Allow: /studio/demo
+Allow: /studio/plans
 Disallow: /studio/
 Disallow: /admin
 Disallow: /api/

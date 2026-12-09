@@ -153,6 +153,7 @@ function layout(title, body, opts = {}) {
   }
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
+    '<meta name="description" content="' + esc(opts.description || 'Dioba Sync: Steam sales, revenue shares and a statement for everyone you pay, for indie game teams.') + '">' +
     '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' +
     '<script src="/assets/datepicker.js?v=20261205"></script><script src="/assets/fit-tables.js?v=20261206b"></script>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
@@ -188,7 +189,8 @@ function signupPage(n, o = {}) {
     '<p class="muted" style="margin:var(--s-3) 0 0">We email you a link to confirm; there\'s no password. By signing up you agree to the <a href="/terms.html">terms</a> and the <a href="/privacy.html">privacy policy</a>' +
     (betaOn() ? ', and that this is an early beta' : '') + '.</p>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Create my account</button></p></form>' +
-    '<p class="muted" style="margin-top:var(--s-4)">Already have an account? <a href="/studio/login' + (o.plan ? '?plan=' + esc(o.plan) : '') + '">Log in</a>. Just looking? <a href="/studio/demo">Try the demo</a> with sample data.</p></div>');
+    '<p class="muted" style="margin-top:var(--s-4)">Already have an account? <a href="/studio/login' + (o.plan ? '?plan=' + esc(o.plan) : '') + '">Log in</a>. Just looking? <a href="/studio/demo">Try the demo</a> with sample data.</p></div>',
+  { description: 'Create a free Dioba Sync account: import your game\'s revenue, add the people you pay and send each of them a statement. Free during the beta.' });
 }
 
 function signupSentPage() {
@@ -218,7 +220,7 @@ function demoPage({ loggedInAs, hours }) {
     '<li>Open a person\'s private link to see the statement page they would get.</li></ul>' +
     '<p class="muted">The demo is yours alone, needs no sign-up, and is deleted after ' + Number(hours) + ' hours.' +
     (loggedInAs ? ' Opening it logs you out of ' + esc(loggedInAs) + ' in this browser.' : '') + '</p>' +
-    '<form method="post" action="/studio/demo" style="margin-top:var(--s-5)"><button class="btn btn-primary" type="submit">Open the demo</button></form></div>');
+    '<form method="post" action="/studio/demo" style="margin-top:var(--s-5)"><button class="btn btn-primary" type="submit">Open the demo</button></form></div>', { description: 'Try Dioba Sync with a sample game: six months of revenue, an advance to recoup and three people with different deals. No sign-up.' });
 }
 
 function tabs(game, active) {
@@ -237,7 +239,7 @@ function loginPage(n, forPlan, planKey) {
     '<p class="lead" style="margin-bottom:var(--s-5)">Enter your Dioba Sync account\'s email. We\'ll send you a login link; there\'s no password.</p>' + notice(n) +
     '<form method="post" action="/studio/login" class="panel"><label class="f">Email<input class="input" type="email" name="email" required autocomplete="email" maxlength="254"></label>' +
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-primary" type="submit">Email me a login link</button></p></form>' +
-    '<p class="muted" style="margin-top:var(--s-4)">No account yet? <a href="/signup' + (planKey ? '?plan=' + esc(planKey) : '') + '">Create one</a>: it\'s free during the beta. Or <a href="/studio/demo">try the demo</a> with sample data.</p></div>');
+    '<p class="muted" style="margin-top:var(--s-4)">No account yet? <a href="/signup' + (planKey ? '?plan=' + esc(planKey) : '') + '">Create one</a>: it\'s free during the beta. Or <a href="/studio/demo">try the demo</a> with sample data.</p></div>', { description: 'Log in to Dioba Sync with a one-time link sent to your email. There is no password.' });
 }
 
 function checkEmailPage() {
