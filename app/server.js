@@ -26,6 +26,7 @@ const { syncStudio } = require('./lib/sync');
 const { sendMail } = require('./lib/mail');
 const pages = require('./lib/pages');
 const pp = require('./lib/pages-payouts');
+const pf = require('./lib/pages-finance');
 const games = require('./lib/games');
 const team = require('./lib/team');
 const payouts = require('./lib/payouts');
@@ -325,10 +326,18 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
           }
           return html(res, 200, pp.collaboratorPage(view, opts), { 'Referrer-Policy': 'no-referrer' });
         }
-        if (!sess) return /^\/studio\/(games|team|payouts|history|settings)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
+        if (!sess) return /^\/studio\/(games|team|payouts|history|settings|finance|finance\.csv)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
         if (p === '/studio/settings') return settingsView(res, sess, url);
+        // Finances: the studio's Steam numbers (viewers too: the page changes nothing), and the same filter's rows as CSV
+        if (p === '/studio/finance') return html(res, 200, pf.financePage(pf.view(db, studio, Object.fromEntries(url.searchParams)), { studio, csrf: sess.csrf, games: all }));
+        if (p === '/studio/finance.csv') {
+          const c = pf.csv(db, studio.id, Object.fromEntries(url.searchParams));
+          res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + c.filename + '"',
+            'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(c.body);
+        }
         if (p === '/studio/history') {
           const entries = history.list(db, studio.id, { before: url.searchParams.get('before') });
           return html(res, 200, pages.historyPage({ studio, csrf: sess.csrf, games: all, entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),

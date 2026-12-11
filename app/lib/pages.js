@@ -131,17 +131,20 @@ const STYLE = `
   .paidform { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: 0; }
   .paidform .lbl { font-size: var(--t-small); font-weight: 600; color: var(--ink-soft); }
   td .paidform input.n { width: 13rem; } td .paidform input.d { width: 10rem; text-align: left; }
-  @media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } .wide input { min-width: 0; width: 100%; } }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 860px) { .grid, .grid.three { grid-template-columns: minmax(0, 1fr); } .wide input { min-width: 0; width: 100%; } }
 `;
 
 /*
  * opts.studio + opts.csrf: logged in (shows Log out). opts.games + opts.game + opts.tab: a game's page, with the
- * game switcher and the game's tabs. opts.home: the studio home is the current page.
+ * game switcher and the game's tabs. opts.home: the studio home is the current page. opts.css: more styles.
+ * opts.readOnlyPage: the page changes nothing (its forms only filter), so viewers keep its forms.
  */
 function layout(title, body, opts = {}) {
   const nav = opts.studio
     ? '<nav class="site-nav" aria-label="Account">' + '<span class="muted">' + esc(opts.studio.name) + '</span>' + (opts.studio.demo_until ? '<span class="pill warn">Demo</span>' : opts.studio.is_test ? '<span class="pill warn" title="Made on dioba.app/admin for testing">Test account</span>' : '') +
       (opts.studio.role === 'viewer' ? '<span class="pill" title="You can see everything but change nothing">View only</span>' : '') +
+      '<a class="nav-link" href="/studio/finance"' + (opts.finance ? ' aria-current="page"' : '') + '>Finances</a>' +
       '<a class="nav-link" href="/studio/settings"' + (opts.settings ? ' aria-current="page"' : '') + '>Settings</a>' +
       '<form method="post" action="/studio/logout" style="margin:0">' + hidden(opts.csrf) + '<button class="btn btn-sm" type="submit">Log out</button></form></nav>'
     : '<nav class="site-nav" aria-label="Main"><a class="nav-link" href="/sync.html">How Dioba Sync works</a></nav>';
@@ -154,14 +157,14 @@ function layout(title, body, opts = {}) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title) + ' | Dioba</title>' +
     '<meta name="description" content="' + esc(opts.description || 'Dioba Sync: Steam sales, revenue shares and a statement for everyone you pay, for indie game teams.') + '">' +
-    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + '</style>' +
+    '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><style>' + STYLE + (opts.css || '') + '</style>' +
     '<script src="/assets/datepicker.js?v=20261205"></script><script src="/assets/fit-tables.js?v=20261206b"></script>' + (opts.head || '') + '</head>' +
     '<body><div class="container"><header class="site-header"><a class="wordmark" href="' + (opts.studio ? '/studio/' : '/') + '"><img src="/assets/logo.svg" alt="Dioba" width="318" height="92"></a>' + nav + '</header>' +
-    '<main class="app' + (opts.studio && opts.studio.role === 'viewer' ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
+    '<main class="app' + (opts.studio && opts.studio.role === 'viewer' && !opts.readOnlyPage ? ' viewonly' : '') + '">' + (opts.studio && opts.studio.demo_until ? demoBar(opts.studio) : '') +
     (opts.studio && !opts.studio.demo_until && betaOn() ? betaBar() : '') +
     (opts.studio && opts.studio.locked ? '<div class="locked-bar" role="note"><b>' + esc(opts.studio.name) + ' is read-only</b> until it has a plan. Everything is still here. ' +
       (opts.studio.realRole === 'owner' ? '<a href="/studio/#plan">Choose a plan</a>' : 'Ask the studio\'s owner to choose one.') + '</div>' : '') + top +
-    (opts.studio && opts.studio.role === 'viewer' && !(opts.studio.locked && opts.studio.realRole === 'owner') ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
+    (opts.studio && opts.studio.role === 'viewer' && !opts.readOnlyPage && !(opts.studio.locked && opts.studio.realRole === 'owner') ? '<fieldset class="viewonly" disabled>' + body + '</fieldset>' : body) + '</main></div></body></html>';
 }
 
 /** The early-beta warning: on every logged-in page until the app has been tested with real data (DIOBA_BETA_NOTICE=0 hides it). */
@@ -277,7 +280,8 @@ function homePage(d) {
       '<p class="muted" style="margin-top:var(--s-3)">Dioba also syncs every morning by itself. No Steam key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
   } else if (studio.demo_until) {
     steamPanel = '<h2>Steam</h2><p>With your own account you connect Steam once, with a read-only key that only works from Dioba\'s server, and Dioba imports your sales every morning.</p>' +
-      '<p class="muted">The demo uses typed revenue instead. Each game\'s Revenue page can also import a sales report from any store as a CSV file. <a href="/security.html">How Dioba protects the key</a></p>';
+      '<p class="muted">The demo comes with six months of sample Steam sales instead: see them on <a href="/studio/finance">Finances</a>. Its payouts use the amounts typed on the game\'s Revenue page, ' +
+      'which can also import a sales report from any store as a CSV file. <a href="/security.html">How Dioba protects the key</a></p>';
   } else {
     steamPanel = '<h2>Connect Steam</h2>' + keyForm(csrf, serverIp, false) +
       '<p class="muted" style="margin-top:var(--s-3)">Rather not share a key? Each game\'s Revenue page can import Steam\'s sales report as a CSV file instead.</p>';
@@ -316,7 +320,8 @@ function homePage(d) {
     (apps.length ? '<p class="muted" style="margin-top:var(--s-3)">Steam apps seen in your sales: ' + apps.map((a) => esc(appNames[a]) + ' (' + esc(a) + ')').join(', ') + '.</p>' : '') +
     '<form method="post" action="/studio/games/add" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
     '<label class="f">New game<input class="input" name="name" required maxlength="80" placeholder="Game name" style="width:14rem"></label><button class="btn btn-sm" type="submit">Add game</button></form></section></div>' +
-    '<div class="grid" style="margin-top:0"><section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section>' +
+    '<div class="grid three" style="margin-top:0"><section class="panel"><h2>Finances</h2><p class="muted">Steam\'s gross sales, refunds, tax and net sales, by country, platform and product, compared with the period before.</p><a class="btn btn-sm" href="/studio/finance">See your finances</a></section>' +
+    '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section>' +
     '<section class="panel"><h2>Settings</h2><p class="muted">The currency you pay in, the people who can log in, ' + (studio.demo_until ? 'and the studio\'s plan.' : 'your plan, and deleting the studio.') + '</p><a class="btn btn-sm" href="/studio/settings">Open settings</a></section></div>',
   { studio, csrf, games, home: true });
 }

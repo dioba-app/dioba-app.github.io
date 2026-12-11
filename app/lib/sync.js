@@ -76,12 +76,16 @@ async function syncStudio(db, secret, studioId, opts = {}) {
       tx(db, () => {
         db.prepare('DELETE FROM sales WHERE studio_id = ? AND date = ?').run(studioId, date);
         const ins = db.prepare(`INSERT INTO sales (studio_id, date, line_item_type, appid, packageid, country, platform, currency,
-          net_units, gross_usd4, returns_usd4, tax_usd4, net_usd4) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+          net_units, gross_usd4, returns_usd4, tax_usd4, net_usd4, gross_units, returned_units, activated_units, discount_pct, discount_id, sale_type)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
         newRows.forEach((r) => ins.run(studioId, r.date, r.line_item_type, r.appid, r.packageid, r.country, r.platform, r.currency,
-          r.net_units, r.gross_usd4, r.returns_usd4, r.tax_usd4, r.net_usd4));
+          r.net_units, r.gross_usd4, r.returns_usd4, r.tax_usd4, r.net_usd4, r.gross_units, r.returned_units, r.activated_units,
+          r.discount_pct, r.discount_id, r.sale_type));
         const name = db.prepare('INSERT INTO steam_names (studio_id, kind, steam_id, name) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET name = excluded.name');
         Object.entries(day.apps).forEach(([id, n]) => name.run(studioId, 'app', id, String(n)));
         Object.entries(day.packages).forEach(([id, n]) => name.run(studioId, 'package', id, String(n)));
+        const discount = db.prepare('INSERT INTO steam_discounts (studio_id, discount_id, name) VALUES (?,?,?) ON CONFLICT DO UPDATE SET name = excluded.name');
+        Object.entries(day.discounts || {}).forEach(([id, n]) => discount.run(studioId, id, String(n)));
         db.prepare('DELETE FROM sync_queue WHERE studio_id = ? AND steam_date = ?').run(studioId, steamDate);
       });
       dates++; rows += newRows.length;

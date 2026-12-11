@@ -68,6 +68,11 @@ test('the button makes a filled-in demo studio of your own and logs you in', asy
   assert.doesNotMatch(home.body, /Welcome to Dioba Sync/);       // demos skip the first-run step
   const people = db.prepare('SELECT email FROM team_members WHERE studio_id = ? ORDER BY id').all(dId).map((m) => m.email);
   assert.deepStrictEqual(people, ['ana@example.com', 'ben@example.com', 'cleo@example.com']);
+  // Sample Steam sales for the Finances page, in the same six months as the typed revenue
+  const salesMonths = db.prepare('SELECT DISTINCT substr(date, 1, 7) AS m FROM sales WHERE studio_id = ? ORDER BY m').all(dId).map((r) => r.m);
+  const typedMonths = db.prepare('SELECT month FROM revenue_months WHERE studio_id = ? ORDER BY month').all(dId).map((r) => r.month);
+  assert.deepStrictEqual(salesMonths, typedMonths);
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM steam_discounts WHERE studio_id = ?').get(dId).n > 0);
 });
 
 test('sending statements in a demo emails no one, but they count as sent and the private link works', async () => {

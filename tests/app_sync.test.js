@@ -137,7 +137,7 @@ test('a new key restarts the sync from the beginning; deleting a studio removes 
   studios.setKey(db, secret, id, KEY);
   assert.strictEqual(db.prepare('SELECT highwatermark FROM sync_state WHERE studio_id = ?').get(id).highwatermark, '0');
   assert.strictEqual(studios.deleteStudio(db, id), 1);
-  for (const t of ['steam_keys', 'sync_state', 'sales', 'steam_names', 'sync_runs', 'sync_queue']) {
+  for (const t of ['steam_keys', 'sync_state', 'sales', 'steam_names', 'steam_discounts', 'sync_runs', 'sync_queue']) {
     assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM ' + t).get().n, 0, t + ' emptied');
   }
 });

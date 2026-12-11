@@ -46,9 +46,21 @@ CREATE TABLE IF NOT EXISTS sales (
   gross_usd4 INTEGER NOT NULL,               -- US dollars x 10,000 (Steam's four decimals, exact)
   returns_usd4 INTEGER NOT NULL,
   tax_usd4 INTEGER NOT NULL,
-  net_usd4 INTEGER NOT NULL
+  net_usd4 INTEGER NOT NULL,
+  gross_units INTEGER NOT NULL DEFAULT 0,    -- gross_units_sold
+  returned_units INTEGER NOT NULL DEFAULT 0, -- gross_units_returned
+  activated_units INTEGER NOT NULL DEFAULT 0, -- gross_units_activated (Steam keys)
+  discount_pct INTEGER NOT NULL DEFAULT 0,   -- total_discount_percentage, 0-100 (0 = full price)
+  discount_id TEXT NOT NULL DEFAULT '',      -- combined_discount_id ('' = none); names in steam_discounts
+  sale_type TEXT NOT NULL DEFAULT ''         -- package_sale_type, e.g. "Steam" or "Retail"
 );
 CREATE INDEX IF NOT EXISTS sales_by_date ON sales (studio_id, date);
+CREATE TABLE IF NOT EXISTS steam_discounts (   -- names of Steam's (combined) discounts, e.g. a seasonal sale
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  discount_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY (studio_id, discount_id)
+);
 CREATE TABLE IF NOT EXISTS steam_names (
   studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('app', 'package')),
@@ -242,6 +254,20 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 13: more of Steam's sales fields (units sold, returned and activated, discounts, sale type). Rows saved
+  // before have none of them, so every studio with a Steam key downloads its whole Steam history again once.
+  const salesCols = columns(db, 'sales');
+  const salesNew = [['gross_units', 'INTEGER NOT NULL DEFAULT 0'], ['returned_units', 'INTEGER NOT NULL DEFAULT 0'],
+    ['activated_units', 'INTEGER NOT NULL DEFAULT 0'], ['discount_pct', 'INTEGER NOT NULL DEFAULT 0'],
+    ['discount_id', "TEXT NOT NULL DEFAULT ''"], ['sale_type', "TEXT NOT NULL DEFAULT ''"]].filter(([c]) => !salesCols.includes(c));
+  if (salesNew.length) {
+    tx(db, () => {
+      for (const [col, type] of salesNew) db.exec('ALTER TABLE sales ADD COLUMN ' + col + ' ' + type);
+      db.exec('DELETE FROM sync_queue WHERE studio_id IN (SELECT studio_id FROM steam_keys)');
+      db.exec(`INSERT INTO sync_state (studio_id) SELECT studio_id FROM steam_keys WHERE true
+        ON CONFLICT(studio_id) DO UPDATE SET highwatermark = '0', pending_highwatermark = NULL`);
+    });
+  }
   // Release 12: extra games and logins on top of a plan
   if (!columns(db, 'subscriptions').includes('extra_games')) db.exec('ALTER TABLE subscriptions ADD COLUMN extra_games INTEGER NOT NULL DEFAULT 0');
   if (!columns(db, 'subscriptions').includes('extra_logins')) db.exec('ALTER TABLE subscriptions ADD COLUMN extra_logins INTEGER NOT NULL DEFAULT 0');
