@@ -81,6 +81,10 @@
   .st-split-key { font-size: var(--t-micro); color: var(--ink-soft); margin: 0 0 var(--s-5); }
   .fine { font-size: var(--t-micro); color: var(--ink-soft); margin: var(--s-5) 0 0; }
 
+  .remind { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+  .remind p { margin: 0; font-size: var(--t-small); color: var(--ink-soft); max-width: 44rem; }
+  .remind p b { color: var(--ink); }
+  .remind .row-actions { margin-top: var(--s-3); }
   .beta-strip { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: center; justify-content: space-between; flex-wrap: wrap; margin: var(--s-7) 0 var(--s-5); }
   .beta-strip .h3 { font-size: 1.35rem; margin-bottom: var(--s-2); }
   .beta-strip p { margin: 0; max-width: 40rem; color: var(--ink-soft); }
@@ -247,6 +251,14 @@
       </div>
       <div class="st-paper" id="stPaper"></div>
       <div class="row-actions"><button class="btn btn-primary" id="print" type="button">Save as PDF or print</button></div>
+      <div class="remind">
+        <p><b>Doing this every month?</b> Add a reminder for the 1st, so payouts never slip. Or let <a href="/signup">Dioba Sync</a> import your Steam sales every day and draft everyone's statement for you to approve, free during the beta.</p>
+        <div class="row-actions">
+          <a class="btn btn-sm" id="remindGoogle" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Add to Google Calendar</a>
+          <button class="btn btn-sm" id="remindIcs" type="button">Other calendars (.ics)</button>
+          <a class="btn btn-sm btn-quiet" href="/signup">Try Dioba Sync free</a>
+        </div>
+      </div>
     </section>
 
     <section class="explainer" aria-labelledby="how-h">
@@ -311,6 +323,7 @@
 <script src="csv.js"></script>
 <script src="../assets/datepicker.js?v=20261205"></script>
 <script src="app.js?v=20261205b"></script>
+<script src="../assets/remind.js"></script>
 <script src="../assets/fit-tables.js?v=20261206b"></script>
 </body>
 </html>
