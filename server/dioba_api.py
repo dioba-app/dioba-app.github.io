@@ -57,6 +57,20 @@ KINDS = {'reserve': 'Founding spot', 'sheet': 'Google Sheet'}
 PAY99 = ('yes', 'maybe', 'no')
 ON_STEAM = ('yes', 'soon', 'no')
 PLANS = ('founding', 'indie', 'studio', 'publisher')
+# Anonymous counters for the free tools: what people do, counted per day. No IP, cookie, time or id is stored.
+EVENTS = {
+    'calc_start': 'Started using the calculator',
+    'calc_csv_import': 'Imported a sales report',
+    'calc_csv_download': 'Downloaded payouts (CSV)',
+    'calc_print': 'Saved or printed a statement',
+    'calc_remind': 'Added the monthly reminder',
+    'calc_sync_click': 'Clicked through to Dioba Sync',
+    'steam_used': 'Used the Steam payout calculator',
+    'steam_to_calc': 'Went from the Steam tool to the calculator',
+}
+EVENT_LIMIT = 60          # counted events per address per hour; more are dropped
+FEEDBACK_PAGES = {'calculator': '/calculator/', 'steam-payout': '/tools/steam-payout/'}
+FEEDBACK_MAX = 2000
 KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O or 1/I
 APP_URL = os.environ.get('DIOBA_APP_URL', 'http://127.0.0.1:8790')
 BRIDGE_TOKEN_FILE = os.environ.get('DIOBA_BRIDGE_TOKEN_FILE', '/etc/dioba-api/bridge.token')
@@ -97,6 +111,18 @@ CREATE TABLE IF NOT EXISTS licence_sheets (
   PRIMARY KEY (key, sheet_id)
 );
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+  day TEXT NOT NULL,
+  name TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, name)
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  page TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 """
 
 
@@ -149,6 +175,34 @@ class Store:
     def set_setting(self, name, value):
         with self.lock, self.db() as c:
             c.execute('INSERT INTO settings VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', (name, value))
+
+    # anonymous counters and feedback
+    def add_event(self, name):
+        day = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        with self.lock, self.db() as c:
+            c.execute('INSERT INTO events (day, name, count) VALUES (?, ?, 1) '
+                      'ON CONFLICT(day, name) DO UPDATE SET count = count + 1', (day, name))
+
+    def event_counts(self):
+        """{name: (last 7 days, last 30 days)}, today included."""
+        today = dt.datetime.now(dt.timezone.utc).date()
+        d7, d30 = (today - dt.timedelta(days=6)).isoformat(), (today - dt.timedelta(days=29)).isoformat()
+        with self.db() as c:
+            rows = c.execute('SELECT name, SUM(CASE WHEN day >= ? THEN count ELSE 0 END) AS w, SUM(count) AS m '
+                             'FROM events WHERE day >= ? GROUP BY name', (d7, d30)).fetchall()
+        return {r['name']: (r['w'], r['m']) for r in rows}
+
+    def add_feedback(self, page, text):
+        with self.lock, self.db() as c:
+            c.execute('INSERT INTO feedback (page, text, created_at) VALUES (?, ?, ?)', (page, text, now()))
+
+    def feedback(self, limit=200):
+        with self.db() as c:
+            return [dict(r) for r in c.execute('SELECT * FROM feedback ORDER BY id DESC LIMIT ?', (limit,))]
+
+    def delete_feedback(self, fid):
+        with self.lock, self.db() as c:
+            c.execute('DELETE FROM feedback WHERE id = ?', (fid,))
 
     # sign-ups
     def save_signup(self, s):
@@ -595,6 +649,22 @@ def admin_page(store, token, notice='', accounts='', shown=None, warn=False):
            lic_form(l['key'], 'revoke', 'Revoke') if l['status'] == 'active' else lic_form(l['key'], 'restore', 'Restore')) for l in lic
     ) or '<tr><td colspan="9" class="empty">No licences yet. They are only needed once Dioba Sync is paid.</td></tr>'
     plan_opts = ''.join('<option value="%s">%s</option>' % (p, p.capitalize()) for p in PLANS)
+    counts = store.event_counts()
+    starts = counts.get('calc_start', (0, 0))
+
+    def share(n, base):
+        return '%d%%' % round(100.0 * n / base) if base else ''
+    event_rows = ''.join(
+        '<tr><td>%s</td><td class="n">%d</td><td class="n">%d</td><td class="n">%s</td></tr>'
+        % (esc(label), counts.get(k, (0, 0))[0], counts.get(k, (0, 0))[1],
+           '' if k in ('calc_start',) or not k.startswith('calc_') else share(counts.get(k, (0, 0))[1], starts[1]))
+        for k, label in EVENTS.items())
+    fb_rows = ''.join(
+        '<tr><td>%s</td><td>%s</td><td style="white-space:pre-wrap">%s</td><td><form method="post" action="/admin/feedback/delete">'
+        '<input type="hidden" name="token" value="%s"><input type="hidden" name="id" value="%d">'
+        '<button class="link danger" type="submit">Delete</button></form></td></tr>'
+        % (esc(r['created_at'][:10]), esc(r['page']), esc(r['text']), esc(token), r['id']) for r in store.feedback()
+    ) or '<tr><td colspan="4" class="empty">No notes yet. They come from the question box under the calculator\'s statements.</td></tr>'
 
     return """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Admin | Dioba</title><link rel="stylesheet" href="/assets/tokens.css">
@@ -622,6 +692,12 @@ def admin_page(store, token, notice='', accounts='', shown=None, warn=False):
 <div class="top"><h1 class="h1">Admin</h1><span style="display:flex;gap:var(--s-2);flex-wrap:wrap"><a class="btn btn-sm" href="#accounts">Dioba Sync accounts</a><a class="btn btn-sm" href="/admin/export.csv">Download sign-ups (CSV)</a></span></div>
 %(notice)s
 %(accounts)s
+<h2 id="activity">Calculator activity</h2>
+<p class="sub">Counted per day with nothing about the visitor (no IP, cookie or id). Each action counts once per page visit. "Of starts" compares the last 30 days with people who started using the calculator.</p>
+<div class="wrap"><table><tr><th>Action</th><th>Last 7 days</th><th>Last 30 days</th><th>Of starts</th></tr>%(events)s</table></div>
+<h2 id="feedback">What would make it worth coming back to?</h2>
+<p class="sub">Answers to the optional question under the free tools. No email is asked for, so you can't reply; look for patterns.</p>
+<div class="wrap"><table><tr><th>Date</th><th>Page</th><th>Note</th><th></th></tr>%(fb)s</table></div>
 <h2>Gate: "Yes" to paying</h2>
 <p class="sub">From the plan: start charging only when every check passes. This page counts the first one.</p>
 <div class="wrap"><table><tr><th>Check</th><th>Now</th><th>Target</th><th></th></tr>
@@ -663,7 +739,7 @@ document.getElementById('importForm').addEventListener('submit', function (e) {
         'gate1': gate_row('"Yes" answers', g['yes'], '10', g['yes'] >= 10),
         'gate2': gate_row('Different studios among them', g['studios'], '7', g['studios'] >= 7),
         'total': g['reservations'], 'maybe': g['maybe'], 'steam': g['on_steam'], 'sheet': g['sheet'],
-        'res': res_rows, 'sheetrows': sheet_rows, 'emails': email_rows, 'lic': lic_rows, 'token': esc(token), 'plans': plan_opts,
+        'res': res_rows, 'events': event_rows, 'fb': fb_rows, 'sheetrows': sheet_rows, 'emails': email_rows, 'lic': lic_rows, 'token': esc(token), 'plans': plan_opts,
     }
 
 
@@ -702,6 +778,8 @@ class App:
         self.signup_limit = RateLimit(8, 3600)       # sign-ups per IP per hour
         self.licence_limit = RateLimit(120, 3600)    # licence checks per IP per hour
         self.login_fail = RateLimit(10, 900)         # wrong admin passwords per IP per 15 minutes
+        self.event_limit = RateLimit(EVENT_LIMIT, 3600)
+        self.feedback_limit = RateLimit(5, 3600)     # feedback notes per IP per hour
         self.secret = store.get_setting('secret').encode()
         self.accounts = Accounts()
         self.auth_cache = {}                          # sha256(Authorization header) -> expiry, for correct passwords only
@@ -863,7 +941,7 @@ def make_handler(app):
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 notice = {'imported': 'Imported %s new answer(s). %s were already in the database, %s row(s) had no usable email.' % (
                               q.get('n', ['0'])[0], q.get('dup', ['0'])[0], q.get('skip', ['0'])[0]),
-                          'deleted': 'The answers were deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
+                          'deleted': 'The answers were deleted.', 'feedback': 'The note was deleted.', 'created': 'Licence created: ' + (q.get('key', [''])[0]),
                           'revoked': 'The licence is revoked.', 'restored': 'The licence is active again.'}.get(q.get('done', [''])[0], '')
                 return self.admin_render(notice)
             if path == '/admin/export.csv':
@@ -882,6 +960,10 @@ def make_handler(app):
                     return self.signup()
                 if path == '/api/licence/check':
                     return self.licence_check()
+                if path == '/api/event':
+                    return self.event()
+                if path == '/api/feedback':
+                    return self.feedback()
                 if path.startswith('/admin/'):
                     return self.admin_post(path)
             except ValueError:
@@ -903,6 +985,29 @@ def make_handler(app):
             if self.wants_json():
                 return self.json(200, {'ok': True, 'result': result})
             self.redirect('/thanks.html?for=' + s['kind'])
+
+        def event(self):
+            name = self.body_fields().get('name', '')
+            if name in EVENTS and app.event_limit.hit(self.ip()):
+                app.store.add_event(name)
+            self.send(HTTPStatus.NO_CONTENT, '', headers={'Cache-Control': 'no-store'})
+
+        def feedback(self):
+            f = self.body_fields()
+            page = f.get('page', '') if f.get('page', '') in FEEDBACK_PAGES else 'calculator'
+            back = FEEDBACK_PAGES[page]
+            done = lambda: self.json(200, {'ok': True}) if self.wants_json() else self.redirect(back + '?thanks=1#ask')
+            if not app.feedback_limit.hit(self.ip()):
+                msg = 'Thanks, that is plenty for now. Please try again in an hour, or email hello@dioba.app.'
+                return self.json(429, {'ok': False, 'error': msg}) if self.wants_json() else self.error_page(429, msg, back)
+            if (f.get('website') or '').strip():   # honeypot: look like success
+                return done()
+            text = (f.get('text') or '').replace('\r\n', '\n').strip()
+            if not text or len(text) > FEEDBACK_MAX:
+                msg = 'Write a few words (up to %d characters).' % FEEDBACK_MAX
+                return self.json(400, {'ok': False, 'error': msg}) if self.wants_json() else self.error_page(400, msg, back)
+            app.store.add_feedback(page, text)
+            done()
 
         def licence_check(self):
             if not app.licence_limit.hit(self.ip()):
@@ -956,6 +1061,9 @@ def make_handler(app):
                 return self.redirect('/admin?done=imported&n=%d&dup=%d&skip=%d' % (added, len(rows) - added, skipped))
             if path.startswith('/admin/accounts/'):
                 return self.accounts_post(path, f)
+            if path == '/admin/feedback/delete':
+                app.store.delete_feedback(int(f.get('id') or 0))
+                return self.redirect('/admin?done=feedback#feedback')
             if path == '/admin/signups/delete':
                 app.store.delete_signup(int(f.get('id') or 0))
                 return self.redirect('/admin?done=deleted')

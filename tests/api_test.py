@@ -316,6 +316,62 @@ class ApiTest(unittest.TestCase):
         self.assertIn('Is your game earning on Steam now?', q['body'][0])
         self.assertNotIn('maybe', ','.join(bcc))
 
+    # ------------------------------------------------------------ calculator counters and feedback
+
+    def test_40_events_are_counted_per_day_without_anything_about_the_visitor(self):
+        for _ in range(3):
+            s, _, _ = self.req('POST', '/api/event', data={'name': 'calc_print'})
+            self.assertEqual(s, 204)
+        self.req('POST', '/api/event', data={'name': 'calc_start'})
+        self.assertEqual(self.req('POST', '/api/event', data={'name': 'made_up'})[0], 204)   # ignored, not an error
+        c = self.app.store.event_counts()
+        self.assertEqual(c['calc_print'], (3, 3))
+        self.assertEqual(c['calc_start'], (1, 1))
+        self.assertNotIn('made_up', c)
+        with self.app.store.db() as db:
+            cols = [r[1] for r in db.execute('PRAGMA table_info(events)')]
+        self.assertEqual(cols, ['day', 'name', 'count'])   # no IP, no time, no id
+
+    def test_41_events_are_capped_per_address(self):
+        ip = self.ip()
+        before = self.app.store.event_counts().get('steam_used', (0, 0))[0]
+        for _ in range(dioba_api.EVENT_LIMIT + 10):
+            self.req('POST', '/api/event', data={'name': 'steam_used'}, ip=ip)
+        self.assertEqual(self.app.store.event_counts()['steam_used'][0] - before, dioba_api.EVENT_LIMIT)
+
+    def test_42_feedback_is_stored_and_shown_escaped_on_admin(self):
+        s, out, _ = self.req('POST', '/api/feedback', json_body={'page': 'calculator', 'text': 'Needs <b>Epic</b> store reports'})
+        self.assertEqual((s, json.loads(out)['ok']), (200, True))
+        rows = self.app.store.feedback()
+        self.assertEqual((rows[0]['page'], rows[0]['text']), ('calculator', 'Needs <b>Epic</b> store reports'))
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        _, page, _ = self.req('GET', '/admin', auth='admin:correct horse battery')
+        self.assertIn('Needs &lt;b&gt;Epic&lt;/b&gt; store reports', page)
+        self.assertIn('Calculator activity', page)
+
+    def test_43_feedback_validation_honeypot_and_plain_post(self):
+        n = len(self.app.store.feedback())
+        self.assertEqual(self.req('POST', '/api/feedback', json_body={'page': 'calculator', 'text': ' '})[0], 400)
+        self.assertEqual(self.req('POST', '/api/feedback', json_body={'page': 'calculator', 'text': 'x' * 2001})[0], 400)
+        s, out, _ = self.req('POST', '/api/feedback', json_body={'page': 'calculator', 'text': 'buy pills', 'website': 'http://spam'})
+        self.assertEqual((s, json.loads(out)['ok']), (200, True))
+        self.assertEqual(len(self.app.store.feedback()), n)
+        s, _, h = self.req('POST', '/api/feedback', data={'page': 'steam-payout', 'text': 'Show it in euros'})
+        self.assertEqual((s, h['Location']), (303, '/tools/steam-payout/?thanks=1#ask'))
+        s, _, h = self.req('POST', '/api/feedback', data={'page': 'nope', 'text': 'Hello there'})
+        self.assertEqual((s, h['Location']), (303, '/calculator/?thanks=1#ask'))
+        self.assertEqual(self.app.store.feedback()[0]['page'], 'calculator')
+
+    def test_44_feedback_rate_limit_and_admin_delete(self):
+        ip = self.ip()
+        codes = [self.req('POST', '/api/feedback', json_body={'page': 'calculator', 'text': 'note %d' % i}, ip=ip)[0] for i in range(7)]
+        self.assertEqual(codes, [200] * 5 + [429, 429])
+        self.app.store.set_setting('admin_password', dioba_api.hash_password('correct horse battery'))
+        fid = self.app.store.feedback()[0]['id']
+        s, _, h = self.req('POST', '/admin/feedback/delete', data={'id': fid, 'token': self.app.form_token()}, auth='admin:correct horse battery')
+        self.assertEqual((s, h['Location']), (303, '/admin?done=feedback#feedback'))
+        self.assertNotIn(fid, [r['id'] for r in self.app.store.feedback()])
+
     def test_21_passwords_hash_and_verify(self):
         h = dioba_api.hash_password('secret-password-1')
         self.assertTrue(h.startswith('scrypt$32768$8$1$'))

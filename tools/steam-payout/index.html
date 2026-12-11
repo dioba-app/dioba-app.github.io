@@ -22,6 +22,17 @@
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Steam Payout Calculator", "url": "https://dioba.app/tools/steam-payout/", "applicationCategory": "FinanceApplication", "operatingSystem": "Any (runs in the browser)", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Works out what a game developer receives from Steam after refunds and chargebacks, VAT and sales tax, Steam's tiered revenue share (30%, 25% above $10M, 20% above $50M) and US withholding tax.", "publisher": {"@type": "Organization", "name": "Dioba", "url": "https://dioba.app/"}}</script>
 <script src="/assets/site.js"></script>
 <style>
+  .ask { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+  .ask-fields { max-width: 44rem; }
+  .ask label { display: block; font-size: var(--t-small); color: var(--ink-soft); margin-bottom: var(--s-2); }
+  .ask label b { color: var(--ink); }
+  .ask textarea { width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-2) var(--s-3); resize: vertical; }
+  .ask .row-actions { margin-top: var(--s-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+  .ask-note { font-size: var(--t-small); color: var(--ink-soft); }
+  .ask-err { color: var(--error); font-size: var(--t-small); margin: var(--s-2) 0 0; }
+  .ask-done { margin: 0; font-size: var(--t-small); color: var(--ink); font-weight: 600; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  @media print { .ask { display: none !important; } }
   .tool { padding: var(--s-6) 0 var(--s-8); }
   .tool-head { max-width: 46rem; margin-bottom: var(--s-6); }
   .tool-head .h1 { font-size: clamp(2.1rem, 4.4vw, 3.1rem); margin-bottom: var(--s-4); }
@@ -132,6 +143,20 @@
       <a class="btn btn-primary" href="/calculator/">Open the rev-share calculator</a>
     </aside>
 
+    <section class="card ask-card" aria-label="Feedback">
+      <form class="ask" style="margin-top:0;padding-top:0;border-top:0" id="ask" method="post" action="/api/feedback">
+        <input type="hidden" name="page" value="steam-payout">
+        <div class="ask-fields">
+          <label for="askText"><b>One optional question:</b> what else would you want this tool to work out?</label>
+          <textarea id="askText" name="text" rows="2" maxlength="2000" required placeholder="A sentence is plenty"></textarea>
+          <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+          <div class="row-actions"><button class="btn btn-sm" type="submit">Send</button><span class="ask-note">No email needed. Marko, who builds Dioba, reads every answer.</span></div>
+          <p class="ask-err" role="alert" hidden></p>
+        </div>
+        <p class="ask-done" role="status" hidden>Thanks, that helps a lot.</p>
+      </form>
+    </section>
+
     <section class="sources" aria-labelledby="src-h">
       <h2 id="src-h">Sources</h2>
       <ul>
@@ -167,5 +192,6 @@
   </footer>
 </div>
 <script src="/assets/steam-payout.js"></script>
+<script src="/assets/track.js"></script>
 </body>
 </html>

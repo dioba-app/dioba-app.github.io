@@ -85,6 +85,17 @@
   .remind p { margin: 0; font-size: var(--t-small); color: var(--ink-soft); max-width: 44rem; }
   .remind p b { color: var(--ink); }
   .remind .row-actions { margin-top: var(--s-3); }
+  .ask { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+  .ask-fields { max-width: 44rem; }
+  .ask label { display: block; font-size: var(--t-small); color: var(--ink-soft); margin-bottom: var(--s-2); }
+  .ask label b { color: var(--ink); }
+  .ask textarea { width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-2) var(--s-3); resize: vertical; }
+  .ask .row-actions { margin-top: var(--s-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+  .ask-note { font-size: var(--t-small); color: var(--ink-soft); }
+  .ask-err { color: var(--error); font-size: var(--t-small); margin: var(--s-2) 0 0; }
+  .ask-done { margin: 0; font-size: var(--t-small); color: var(--ink); font-weight: 600; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  @media print { .ask { display: none !important; } }
   .beta-strip { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--s-6); display: flex; gap: var(--s-5); align-items: center; justify-content: space-between; flex-wrap: wrap; margin: var(--s-7) 0 var(--s-5); }
   .beta-strip .h3 { font-size: 1.35rem; margin-bottom: var(--s-2); }
   .beta-strip p { margin: 0; max-width: 40rem; color: var(--ink-soft); }
@@ -259,6 +270,17 @@
           <a class="btn btn-sm btn-quiet" href="/signup">Try Dioba Sync free</a>
         </div>
       </div>
+      <form class="ask" id="ask" method="post" action="/api/feedback">
+        <input type="hidden" name="page" value="calculator">
+        <div class="ask-fields">
+          <label for="askText"><b>One optional question:</b> what would make this worth coming back to every month?</label>
+          <textarea id="askText" name="text" rows="2" maxlength="2000" required placeholder="A sentence is plenty"></textarea>
+          <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+          <div class="row-actions"><button class="btn btn-sm" type="submit">Send</button><span class="ask-note">No email needed. Marko, who builds Dioba, reads every answer.</span></div>
+          <p class="ask-err" role="alert" hidden></p>
+        </div>
+        <p class="ask-done" role="status" hidden>Thanks, that helps a lot.</p>
+      </form>
     </section>
 
     <section class="explainer" aria-labelledby="how-h">
@@ -324,6 +346,7 @@
 <script src="../assets/datepicker.js?v=20261205"></script>
 <script src="app.js?v=20261205b"></script>
 <script src="../assets/remind.js"></script>
+<script src="../assets/track.js"></script>
 <script src="../assets/fit-tables.js?v=20261206b"></script>
 </body>
 </html>
