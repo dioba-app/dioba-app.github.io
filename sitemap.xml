@@ -10,4 +10,8 @@
   <url><loc>https://dioba.app/privacy.html</loc><lastmod>2026-12-05</lastmod><priority>0.2</priority></url>
   <url><loc>https://dioba.app/refunds.html</loc><lastmod>2026-12-05</lastmod><priority>0.2</priority></url>
   <url><loc>https://dioba.app/terms.html</loc><lastmod>2026-12-05</lastmod><priority>0.2</priority></url>
+  <!-- blog:start (written by tools/blog.py) -->
+  <url><loc>https://dioba.app/blog/</loc><lastmod>2026-12-11</lastmod><priority>0.7</priority></url>
+  <url><loc>https://dioba.app/blog/peak-two-studios-one-month-jam-10-million-copies/</loc><lastmod>2026-12-11</lastmod><priority>0.6</priority></url>
+  <!-- blog:end -->
 </urlset>

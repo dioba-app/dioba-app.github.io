@@ -61,9 +61,27 @@ The install step replaces the program and restarts it; the database stays. The n
 
 `/opt/dioba-site` is the git checkout; it isn't web-served, and installs always run from there. `dioba-update-site`
 publishes only the website's own files to `/var/www/dioba` (an allowlist: the root `*.html` pages, `assets/`,
-`calculator/`, `robots.txt`, `sitemap.xml`, `llms.txt`, `site.webmanifest` and `.well-known/security.txt`) and deletes
+`calculator/`, `blog/`, `robots.txt`, `sitemap.xml`, `llms.txt`, `site.webmanifest` and `.well-known/security.txt`) and deletes
 anything else there. When `server/dioba-update-site` itself changes:
 `install -m 755 /opt/dioba-site/server/dioba-update-site /usr/local/bin/dioba-update-site`.
+
+### Publish on its own every 15 minutes (for the blog)
+
+The weekly blog task pushes each new post to GitHub. This timer runs `dioba-update-site` every 15 minutes, so the
+post goes live without anyone logging in. It publishes only what is on `main`, and does nothing when nothing changed.
+Install once, as root:
+
+```
+dioba-update-site
+install -m 755 /opt/dioba-site/server/dioba-update-site /usr/local/bin/dioba-update-site
+install -m 644 /opt/dioba-site/server/dioba-update-site.service /opt/dioba-site/server/dioba-update-site.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now dioba-update-site.timer
+dioba-update-site
+```
+
+Check it with `systemctl list-timers dioba-update-site.timer` and `journalctl -u dioba-update-site -n 20`. To stop it:
+`systemctl disable --now dioba-update-site.timer`.
 
 ## nginx files
 

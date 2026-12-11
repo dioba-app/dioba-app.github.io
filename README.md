@@ -5,6 +5,7 @@ Plain HTML, CSS and JavaScript. No build step.
 - `index.html`: homepage
 - `calculator/`: the free rev-share calculator (`engine.js` does the math)
 - `privacy.html`, `terms.html`
+- `blog/`: the blog, **built** from the Markdown posts in `blog-src/posts/` by `python3 tools/blog.py build`. Don't edit `blog/` by hand. `python3 tools/blog.py new <slug>` starts a post; `node tests/blog.test.js` checks the rules (sources, length, short quotes).
 - `assets/site.js`: **your form links and email. Edit only this file to change them.**
 - `assets/tokens.css`: colors, fonts and shared styles. See `DESIGN.md` for the design rules.
 - `assets/fonts/`: self-hosted fonts (SIL Open Font License)

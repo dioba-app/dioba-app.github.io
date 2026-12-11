@@ -1,0 +1,12 @@
+# Runs dioba-update-site every 15 minutes, so a blog post pushed to GitHub goes live by itself.
+# It only publishes what is on the main branch, and does nothing when nothing changed.
+[Unit]
+Description=Publish the dioba.app website from GitHub every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

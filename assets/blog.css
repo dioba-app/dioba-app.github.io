@@ -1,0 +1,48 @@
+/* Blog pages (/blog/). Uses the tokens in tokens.css only; see DESIGN.md. */
+.post, .blog-index { padding: var(--s-7) 0 var(--s-8); }
+.crumb { margin: 0 0 var(--s-4); }
+.crumb a { color: var(--ink-soft); }
+.post-head { max-width: 44rem; margin-bottom: var(--s-7); }
+.post-head .h1 { font-size: clamp(2.1rem, 4.4vw, 3.1rem); margin-bottom: var(--s-4); text-wrap: balance; }
+.post-meta { margin: var(--s-4) 0 0; }
+
+.post-body, .sources { max-width: var(--measure); }
+.post-body p, .post-body li { font-size: 1.075rem; line-height: 1.7; }
+.post-body p { margin: 0 0 var(--s-5); }
+.post-body h2 { font: 760 1.6rem/1.15 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100; letter-spacing: -0.015em; margin: var(--s-7) 0 var(--s-4); }
+.post-body h3 { font: 650 var(--t-h3)/1.35 var(--body); margin: var(--s-6) 0 var(--s-3); }
+.post-body ul, .post-body ol { padding-left: 1.25rem; margin: 0 0 var(--s-5); }
+.post-body li { margin-bottom: var(--s-2); }
+.post-body blockquote { margin: 0 0 var(--s-5); padding-left: var(--s-4); border-left: 3px solid var(--line); color: var(--ink-soft); }
+.post-body blockquote p { margin: 0; }
+
+/* The facts box: a small ledger of the story's numbers */
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0; margin: 0 0 var(--s-6);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.numbers div { padding: var(--s-4) var(--s-5); border-top: 1px solid var(--rule); margin-top: -1px; }
+.numbers dt { font: 760 1.65rem/1.1 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100; letter-spacing: -0.01em; color: var(--ink); }
+.numbers dd { margin: var(--s-1) 0 0; font-size: var(--t-small); line-height: 1.45; color: var(--ink-soft); }
+
+.sources { margin-top: var(--s-7); padding-top: var(--s-5); border-top: 1px solid var(--rule); }
+.sources h2 { font: 650 var(--t-small)/1.4 var(--body); color: var(--ink); margin: 0 0 var(--s-3); }
+.sources ul { padding-left: 1.1rem; margin: 0; font-size: var(--t-small); line-height: 1.5; color: var(--ink-soft); }
+.sources li { margin-bottom: var(--s-2); overflow-wrap: anywhere; }
+
+.post-cta { max-width: var(--measure); margin-top: var(--s-7); }
+.post-cta p { margin: var(--s-2) 0 var(--s-4); color: var(--ink-soft); }
+
+/* Index */
+.post-list { list-style: none; padding: 0; margin: 0; max-width: 44rem; }
+.post-item { padding: var(--s-5) 0; border-top: 1px solid var(--rule); }
+.post-item:last-child { padding-bottom: 0; }
+.post-item a { text-decoration: none; }
+.post-item a:hover .h3 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.post-item .h3 { font-size: 1.3rem; }
+.post-item p { margin: var(--s-2) 0 0; color: var(--ink-soft); max-width: var(--measure); }
+.post-item .post-meta { margin-top: var(--s-2); }
+
+@media (max-width: 640px) {
+  .post, .blog-index { padding: var(--s-6) 0 var(--s-7); }
+  .post-body p, .post-body li { font-size: 1.02rem; }
+  .numbers div { padding: var(--s-3) var(--s-4); }
+}
