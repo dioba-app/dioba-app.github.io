@@ -39,6 +39,8 @@ function frame({ title, preheader, body, footer }) {
 
 const h1 = (text) => '<h1 style="margin:0 0 16px;font:700 22px/1.3 ' + FONT + ';color:' + C.ink + '">' + text + '</h1>';
 const fallback = (url) => p('Button not working? Paste this link into your browser:<br><a href="' + esc(url) + '" style="color:' + C.primary + ';word-break:break-all">' + esc(url) + '</a>', 'font-size:13px;margin:0');
+const ownSplit = 'Sharing revenue on your own game? Work out your team\'s split with the free calculator: <a href="' + BASE + '/calculator/" style="color:' + C.soft + '">dioba.app/calculator</a>';
+const ownSplitText = 'Sharing revenue on your own game? Work out your team\'s split with the free calculator: ' + BASE + '/calculator/';
 const dioFooter = 'Dioba: revenue-share statements for indie game teams · <a href="' + BASE + '/" style="color:' + C.soft + '">dioba.app</a>';
 
 /** The login link email. */
@@ -159,7 +161,7 @@ function statement({ studio, member, game, month, s, link, changed }) {
     (changed ? ' This replaces the statement sent earlier for that month.' : '') + '\n\n' +
     lines.map((l) => l[0] + ': ' + l[1]).join('\n') +
     '\n\nSee it, and all your statements, here:\n' + link +
-    '\n\nThe link is private to you. Questions about the numbers? Reply to this email to reach ' + studio.name + '.\n\nSent by ' + studio.name + ' with Dioba (dioba.app)';
+    '\n\nThe link is private to you. Questions about the numbers? Reply to this email to reach ' + studio.name + '.\n\nSent by ' + studio.name + ' with Dioba (dioba.app)\n' + ownSplitText;
   const rows = lines.map((l) => '<tr><td style="padding:9px 0;border-bottom:1px solid ' + C.rule + ';font:14px/1.45 ' + FONT + ';color:' + C.soft + '">' + esc(l[0]) + '</td>' +
     '<td align="right" style="padding:9px 0 9px 16px;border-bottom:1px solid ' + C.rule + ';font:600 14px/1.45 ' + FONT + ';color:' + C.ink + ';white-space:nowrap">' + esc(l[1]) + '</td></tr>').join('');
   const html = frame({
@@ -173,7 +175,7 @@ function statement({ studio, member, game, month, s, link, changed }) {
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">' + rows + '</table>' +
       button(link, 'See your statements') +
       p('The link is private to you, so please don\'t forward this email. Questions about the numbers? Reply to this email to reach ' + esc(studio.name) + '.') + fallback(link),
-    footer: 'Sent by ' + esc(studio.name) + ' with Dioba. Statements are the studio\'s record of what it owes you, not financial advice.<br>' + dioFooter
+    footer: 'Sent by ' + esc(studio.name) + ' with Dioba. Statements are the studio\'s record of what it owes you, not financial advice.<br>' + ownSplit + '<br>' + dioFooter
   });
   return { subject, text, html };
 }
@@ -184,7 +186,7 @@ function paid({ studio, member, game, month, total, currency, date, method, link
   const subject = studio.name + ' paid your statement for ' + label;
   const how = date + (method ? ' (' + method + ')' : '');
   const text = 'Hi ' + member.name + ',\n\n' + studio.name + ' marked your revenue-share statement for ' + label + ' as paid: ' + amount + ', on ' + how + '.\n\n' +
-    'All your statements, with a yearly summary:\n' + link + '\n\nThe link is private to you. Didn\'t receive the money? Reply to this email to reach ' + studio.name + '.\n\nSent by ' + studio.name + ' with Dioba (dioba.app)';
+    'All your statements, with a yearly summary:\n' + link + '\n\nThe link is private to you. Didn\'t receive the money? Reply to this email to reach ' + studio.name + '.\n\nSent by ' + studio.name + ' with Dioba (dioba.app)\n' + ownSplitText;
   const html = frame({
     title: subject, preheader: amount + ' for ' + label + ', paid ' + date + '.',
     body: p('Hi ' + esc(member.name) + ',', 'color:' + C.ink) +
@@ -194,7 +196,7 @@ function paid({ studio, member, game, month, total, currency, date, method, link
       '<div style="font:700 30px/1.25 ' + FONT + ';color:' + C.ink + ';margin-top:4px">' + esc(amount) + '</div></td></tr></table>' +
       button(link, 'See your statements') +
       p('Didn\'t receive the money? Reply to this email to reach ' + esc(studio.name) + '.') + fallback(link),
-    footer: 'Sent by ' + esc(studio.name) + ' with Dioba.<br>' + dioFooter
+    footer: 'Sent by ' + esc(studio.name) + ' with Dioba.<br>' + ownSplit + '<br>' + dioFooter
   });
   return { subject, text, html };
 }

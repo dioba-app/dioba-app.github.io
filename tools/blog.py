@@ -14,6 +14,8 @@ plus one optional facts box:
     10 million | copies sold by August 2025
     :::
 
+Add "kind: guide" for an evergreen explainer that isn't about one game (then "game" can be left out).
+
 The body must end with a "## Sources" list of links: at least 3 links from at least 2 different sites.
 Only the standard library is used, so this runs anywhere Python 3.9+ does.
 """
@@ -204,7 +206,7 @@ FOOT = """
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
-        <ul><li><a href="/calculator/">Calculator</a></li><li><a data-link="download" href="/sheet.html">Google Sheet</a></li><li><a href="/sync.html">Dioba Sync beta</a></li><li><a href="/studio/login">Beta log in</a></li><li><a href="/signup">Sign up</a></li><li><a href="/#pricing">Pricing</a></li></ul>
+        <ul><li><a href="/calculator/">Calculator</a></li><li><a href="/tools/steam-payout/">Steam payout calculator</a></li><li><a data-link="download" href="/sheet.html">Google Sheet</a></li><li><a href="/sync.html">Dioba Sync beta</a></li><li><a href="/studio/login">Beta log in</a></li><li><a href="/signup">Sign up</a></li><li><a href="/#pricing">Pricing</a></li></ul>
       </nav>
       <nav aria-label="Company">
         <h2>Company</h2>
@@ -244,7 +246,7 @@ def post_page(p):
                  'mainEntityOfPage': url, 'image': SITE + '/assets/og-image.png',
                  'author': {'@type': 'Organization', 'name': 'Dioba', 'url': SITE + '/'},
                  'publisher': {'@type': 'Organization', 'name': 'Dioba', 'logo': {'@type': 'ImageObject', 'url': SITE + '/assets/icon-512.png'}},
-                 'about': {'@type': 'VideoGame', 'name': p['game']}})
+                 **({'about': {'@type': 'VideoGame', 'name': p['game']}} if p.get('game') else {})})
     updated = ' · Updated <time datetime="%s">%s</time>' % (p['updated'], nice_date(p['updated'])) if p.get('updated') else ''
     return (HEAD.format(title=E(p['title'] + ' | Dioba blog'), url=url, description=E(p['description']), ogtype='article',
                         ogtitle=E(p['title']), ld=ld)
@@ -255,7 +257,7 @@ def post_page(p):
       <header class="post-head">
         <h1 class="h1">%s</h1>
         <p class="lead">%s</p>
-        <p class="post-meta small"><time datetime="%s">%s</time>%s · %d min read</p>
+        <p class="post-meta small">%s<time datetime="%s">%s</time>%s · %d min read</p>
       </header>
       <div class="post-body">
 %s
@@ -266,7 +268,7 @@ def post_page(p):
       </section>
     </article>
 %s  </main>
-""" % (E(p['title']), E(p['description']), p['date'], nice_date(p['date']), updated, minutes,
+""" % (E(p['title']), E(p['description']), 'Guide · ' if p.get('kind') == 'guide' else '', p['date'], nice_date(p['date']), updated, minutes,
        markdown(body_md), markdown(sources_md), CTA)
             + FOOT)
 
@@ -275,8 +277,8 @@ def index_page(posts):
     items = '\n'.join("""      <li class="post-item">
         <a href="/blog/%s/"><h2 class="h3">%s</h2></a>
         <p>%s</p>
-        <p class="post-meta small"><time datetime="%s">%s</time></p>
-      </li>""" % (p['slug'], E(p['title']), E(p['description']), p['date'], nice_date(p['date'])) for p in posts)
+        <p class="post-meta small">%s<time datetime="%s">%s</time></p>
+      </li>""" % (p['slug'], E(p['title']), E(p['description']), 'Guide · ' if p.get('kind') == 'guide' else '', p['date'], nice_date(p['date'])) for p in posts)
     ld = jsonld({'@context': 'https://schema.org', '@type': 'Blog', 'name': 'Dioba blog', 'url': SITE + '/blog/',
                  'blogPost': [{'@type': 'BlogPosting', 'headline': p['title'], 'url': '%s/blog/%s/' % (SITE, p['slug']),
                                'datePublished': p['date']} for p in posts]})
@@ -362,11 +364,14 @@ def problems(posts):
     today = dt.date.today()
     for p in posts:
         f = p['file']
-        for k in REQUIRED:
+        need = [k for k in REQUIRED if not (k == 'game' and p.get('kind') == 'guide')]
+        for k in need:
             if not p.get(k):
                 bad.append('%s: missing "%s" in the front matter' % (f, k))
-        if any(not p.get(k) for k in REQUIRED):
+        if any(not p.get(k) for k in need):
             continue
+        if p.get('kind') not in (None, 'guide'):
+            bad.append('%s: kind must be "guide" or left out' % f)
         if not re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', p['slug']) or f != p['slug'] + '.md':
             bad.append('%s: slug must be lowercase-with-dashes and match the file name' % f)
         if p['slug'] in slugs:

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steam Payout Calculator: What You Get After Steam's Cut | Dioba</title>
+<link rel="canonical" href="https://dioba.app/tools/steam-payout/">
+<meta name="description" content="Free Steam payout calculator: see what reaches you after refunds, VAT, Steam's 30/25/20% cut and US withholding tax, step by step. No account needed.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dioba">
+<meta property="og:url" content="https://dioba.app/tools/steam-payout/">
+<meta property="og:title" content="Steam payout calculator: what you actually get">
+<meta property="og:description" content="Refunds, VAT, Steam's tiered cut and withholding tax, from what players paid to what lands in your account.">
+<meta property="og:image" content="https://dioba.app/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#EFE7DC">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/tokens.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Steam Payout Calculator", "url": "https://dioba.app/tools/steam-payout/", "applicationCategory": "FinanceApplication", "operatingSystem": "Any (runs in the browser)", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "description": "Works out what a game developer receives from Steam after refunds and chargebacks, VAT and sales tax, Steam's tiered revenue share (30%, 25% above $10M, 20% above $50M) and US withholding tax.", "publisher": {"@type": "Organization", "name": "Dioba", "url": "https://dioba.app/"}}</script>
+<script src="/assets/site.js"></script>
+<style>
+  .tool { padding: var(--s-6) 0 var(--s-8); }
+  .tool-head { max-width: 46rem; margin-bottom: var(--s-6); }
+  .tool-head .h1 { font-size: clamp(2.1rem, 4.4vw, 3.1rem); margin-bottom: var(--s-4); }
+  .tool-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--s-5); align-items: start; }
+  .fields { display: grid; gap: var(--s-4); }
+  .field { display: flex; flex-direction: column; gap: var(--s-1); font-weight: 700; font-size: var(--t-small); }
+  .field input { width: 100%; }
+  .field small { font-weight: 400; color: var(--ink-soft); font-size: var(--t-micro); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+  .card h2 { margin: 0 0 var(--s-4); }
+  .paid { font: 760 clamp(2.2rem, 5vw, 3rem)/1 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100; letter-spacing: -0.02em; margin: var(--s-2) 0 var(--s-1); }
+  .bar { display: flex; height: 14px; border-radius: var(--r-pill); overflow: hidden; background: var(--rule); margin: var(--s-4) 0 var(--s-5); gap: 2px; }
+  .seg { display: block; min-width: 2px; }
+  .seg-you { background: var(--seg-2); } .seg-steam { background: var(--seg-4); } .seg-vat { background: var(--seg-3); }
+  .seg-refunds { background: var(--recoup); } .seg-wht { background: var(--seg-1); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: var(--s-2); vertical-align: 0; }
+  .dot-you { background: var(--seg-2); } .dot-steam { background: var(--seg-4); } .dot-vat { background: var(--seg-3); } .dot-refunds { background: var(--recoup); } .dot-wht { background: var(--seg-1); }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: var(--s-2) 0; border-top: 1px solid var(--rule); font-size: var(--t-small); }
+  td.num { text-align: right; white-space: nowrap; padding-left: var(--s-3); }
+  td.pct { color: var(--ink-soft); width: 4.5rem; }
+  tr.sub td { font-weight: 700; }
+  tr.total td { font-weight: 800; font-size: 1rem; border-top: 2px solid var(--ink); }
+  .hint { color: var(--ink-soft); font-size: var(--t-small); margin: var(--s-3) 0 0; }
+  .explain { max-width: var(--measure); margin-top: var(--s-8); }
+  .explain h2 { font: 760 1.6rem/1.15 var(--display); font-variation-settings: 'opsz' 144, 'SOFT' 100; letter-spacing: -0.015em; margin: var(--s-7) 0 var(--s-4); }
+  .explain p, .explain li { line-height: 1.7; }
+  .explain ul, .explain ol { padding-left: 1.2rem; }
+  .cta { max-width: var(--measure); margin-top: var(--s-7); }
+  .cta p { color: var(--ink-soft); margin: var(--s-2) 0 var(--s-4); }
+  .sources { max-width: var(--measure); margin-top: var(--s-7); padding-top: var(--s-5); border-top: 1px solid var(--rule); font-size: var(--t-small); color: var(--ink-soft); }
+  .sources h2 { font: 650 var(--t-small)/1.4 var(--body); color: var(--ink); margin: 0 0 var(--s-3); }
+  .sources li { margin-bottom: var(--s-2); overflow-wrap: anywhere; }
+  @media (max-width: 820px) { .tool-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 420px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="site-header">
+    <a class="wordmark" href="/"><img src="/assets/logo.svg" alt="Dioba home" width="318" height="92"></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link" href="/sync.html">Dioba Sync</a>
+      <a class="nav-link" href="/#pricing">Pricing</a>
+      <a class="nav-link" href="/calculator/">Calculator</a>
+      <a class="nav-link" href="/blog/">Blog</a>
+      <a class="btn btn-sm btn-primary" data-link="reserve" href="/reserve.html">Join the beta</a>
+    </nav>
+  </header>
+
+  <main class="tool">
+    <header class="tool-head">
+      <h1 class="h1">Steam payout calculator</h1>
+      <p class="lead">What actually reaches you from a month of Steam sales, after refunds, VAT, Steam's cut and withholding tax. Free, runs in your browser, nothing is sent anywhere.</p>
+    </header>
+
+    <div class="tool-grid">
+      <section class="card" id="sp-form" aria-labelledby="in-h">
+        <h2 class="h3" id="in-h">Your sales</h2>
+        <div class="fields">
+          <label class="field">What players paid, in US dollars <input id="sp-gross" type="number" min="0" step="0.01" inputmode="decimal" value="10000"><small>Gross sales from your Steam sales report, VAT and sales tax included.</small></label>
+          <div class="pair">
+            <label class="field">Refunds and chargebacks, % <input id="sp-refundPct" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="9"><small>Example: 9%. Yours is in your sales report.</small></label>
+            <label class="field">VAT and sales tax, % <input id="sp-vatPct" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="8.5"><small>Example: 8.5%. Depends on where buyers live.</small></label>
+          </div>
+          <label class="field">Your game's lifetime net revenue before this, US dollars <input id="sp-before" type="number" min="0" step="1" inputmode="decimal" value="0"><small>Only matters past $10 million, where Steam's cut drops.</small></label>
+          <div class="pair">
+            <label class="field">Sales from US buyers, % <input id="sp-usPct" type="number" min="0" max="100" step="1" inputmode="decimal" value="0"></label>
+            <label class="field">US withholding rate, % <input id="sp-whtPct" type="number" min="0" max="100" step="1" inputmode="decimal" value="0"><small>From your Steam tax interview: 0% with many tax treaties, up to 30% without one.</small></label>
+          </div>
+          <p class="hint" id="sp-wht-hint" hidden>Withholding only applies to US sales: add the share of your sales that came from US buyers.</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="out-h" aria-live="polite">
+        <h2 class="h3" id="out-h">Paid to you</h2>
+        <p class="paid" id="sp-paid">$0.00</p>
+        <p class="small" id="sp-paid-pct"></p>
+        <div class="bar" id="sp-bar" role="img" aria-label="How the money players paid is divided"></div>
+        <table><tbody id="sp-rows"></tbody></table>
+        <p class="hint">An estimate from the numbers you enter, not tax or financial advice. Your monthly Steam sales report has the exact figures.</p>
+      </section>
+    </div>
+
+    <section class="explain" aria-labelledby="how-h">
+      <h2 id="how-h">How Steam works out your payment</h2>
+      <p>Steam doesn't split the price on the store page. It starts from gross revenue, which includes VAT and sales tax, takes off refunds, chargebacks and those taxes to get <strong>net revenue</strong>, and pays you your share of that. Any withholding tax comes off last.</p>
+      <ol>
+        <li><strong>Refunds and chargebacks.</strong> Players can get their money back, so refunded copies come off first. GameDiscoverCo's worked example uses 9% of gross for refunds and chargebacks; yours will be in your own sales report.</li>
+        <li><strong>VAT and sales tax.</strong> In most countries Steam prices include VAT, which Valve pays to the tax authorities. In GameDiscoverCo's example it came to 8.5% of gross, but it depends on where your buyers live.</li>
+        <li><strong>Steam's cut.</strong> Valve takes 30% of net revenue. Once a game's lifetime revenue passes $10 million, it takes 25% of the part above $10 million, and 20% of the part above $50 million. Base game, DLC and in-game sales all count towards those thresholds.</li>
+        <li><strong>Withholding tax.</strong> If you're outside the US, the US can withhold tax on the part of your payment earned from US sales. Steam tells you your rate at the end of its tax interview: up to 30%, often less or nothing if your country has a tax treaty with the US.</li>
+      </ol>
+      <p>With GameDiscoverCo's example numbers, about 58% of what players pay reaches you. That's the figure to plan with, not 70%.</p>
+
+      <h2 id="not-h">What this calculator leaves out</h2>
+      <ul>
+        <li><strong>The Steam Direct fee.</strong> $100 per game. You get it back from your payments once the game makes $1,000 in adjusted gross revenue.</li>
+        <li><strong>Engine royalties</strong>, such as Unreal Engine's, if your game uses an engine that charges them.</li>
+        <li><strong>Bank and currency conversion fees</strong> when Steam's US dollar payment reaches your account.</li>
+        <li><strong>Your own income tax</strong>, and anything you owe the people on your revenue share.</li>
+      </ul>
+    </section>
+
+    <aside class="cta card" aria-labelledby="cta-h">
+      <h2 class="h3" id="cta-h">Now split it with your team</h2>
+      <p>The amount paid to you is what your rev-share deals usually work from. Dioba's free calculator splits it between your composer, artist, co-developers and publisher every month, pays back an advance first if there is one, and makes a statement for each person.</p>
+      <a class="btn btn-primary" href="/calculator/">Open the rev-share calculator</a>
+    </aside>
+
+    <section class="sources" aria-labelledby="src-h">
+      <h2 id="src-h">Sources</h2>
+      <ul>
+        <li><a href="https://partner.steamgames.com/doc/finance/taxfaq">Steamworks: Tax FAQ (net revenue, VAT, withholding)</a></li>
+        <li><a href="https://partner.steamgames.com/doc/finance/payments_salesreporting/faq">Steamworks: Reporting and Payments FAQ</a></li>
+        <li><a href="https://partner.steamgames.com/doc/gettingstarted/appfee">Steamworks: Steam Direct Fee</a></li>
+        <li><a href="https://www.pcgamer.com/valves-new-revenue-sharing-favours-big-budget-games-and-indie-devs-arent-happy">PC Gamer: Valve's new Steam revenue splits (30%, 25% above $10M, 20% above $50M)</a></li>
+        <li><a href="https://techcrunch.com/?p=1753729">TechCrunch: Valve changes revenue-sharing tiers on Steam</a></li>
+        <li><a href="https://newsletter.gamediscover.co/p/game-refunds-and-the-hidden-costs">GameDiscoverCo: Game refunds and the hidden costs of getting to net on Steam</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-grid">
+      <div>
+        <img src="/assets/logo.svg" alt="Dioba" width="318" height="92">
+        <p>Revenue-share statements for indie game teams.<br><i>Dioba</i> is Croatian for dividing something into shares.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul><li><a href="/calculator/">Calculator</a></li><li><a href="/tools/steam-payout/">Steam payout calculator</a></li><li><a data-link="download" href="/sheet.html">Google Sheet</a></li><li><a href="/sync.html">Dioba Sync beta</a></li><li><a href="/studio/login">Beta log in</a></li><li><a href="/signup">Sign up</a></li><li><a href="/#pricing">Pricing</a></li></ul>
+      </nav>
+      <nav aria-label="Company">
+        <h2>Company</h2>
+        <ul><li><a href="/blog/">Blog</a></li><li><a data-link="email" href="mailto:hello@dioba.app">Contact</a></li><li><a href="/privacy.html">Privacy</a></li><li><a href="/security.html">Security</a></li><li><a href="/terms.html">Terms</a></li><li><a href="/refunds.html">Refunds</a></li></ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <p>Dioba is not affiliated with or endorsed by Valve Corporation. Steam is a trademark of Valve Corporation.</p>
+      <p>Estimates from the numbers you enter. Not legal, tax or financial advice.</p>
+    </div>
+  </footer>
+</div>
+<script src="/assets/steam-payout.js"></script>
+</body>
+</html>

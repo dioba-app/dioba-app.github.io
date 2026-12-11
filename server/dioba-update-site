@@ -18,7 +18,7 @@ rsync -a --delete --delete-excluded --chmod=D755,F644 --chown=root:root \
   --include='/robots.txt' --include='/sitemap.xml' --include='/llms.txt' --include='/site.webmanifest' \
   --include="/$INDEXNOW_KEY.txt" \
   --include='/.well-known/' --include='/.well-known/security.txt' \
-  --include='/assets/***' --include='/calculator/***' --include='/blog/***' \
+  --include='/assets/***' --include='/calculator/***' --include='/blog/***' --include='/tools/' --include='/tools/steam-payout/***' \
   --exclude='*' \
   "$SRC/" "$DEST/"
 echo "Website updated: $(git -C "$SRC" log -1 --format='%h %s')"

@@ -227,12 +227,14 @@ function collaboratorPage(d, opts = {}) {
       '<p class="no-print" style="margin:var(--s-4) 0 var(--s-5)"><button class="btn btn-primary" type="button" data-print>Print or save as PDF</button></p>' +
       summary + cards +
       '<p class="muted" style="margin-top:var(--s-5)">Revenue-share statement' + (opts.year ? 's' : '') + ' from ' + esc(studio.name) + (studio.email ? ' (' + esc(studio.email) + ')' : '') + ', made with Dioba (dioba.app). The studio\'s record of what it owes you, not financial advice.</p>' +
+      '<p class="muted no-print">Sharing revenue on your own game? <a href="/calculator/">Work out your team\'s split with the free calculator</a>.</p>' +
       '<script src="/assets/print.js"></script>');
   }
   return layout('Your statements', '<p class="muted">' + esc(studio.name) + (game ? ' · ' + esc(game.name) : '') + '</p><h1 class="h1">Statements for ' + esc(member.name) + '</h1>' +
     '<p class="muted" style="margin-bottom:var(--s-5)">Your revenue-share statements from ' + esc(studio.name) + (game ? ' for ' + esc(game.name) : '') + '. This page is private to you: don\'t share the link. ' + (studio.email ? 'Questions about the numbers: <a href="mailto:' + esc(studio.email) + '">' + esc(studio.email) + '</a>.' : '') + '</p>' +
     summary + (cards || '<p class="panel muted">No statements yet.</p>') +
-    '<p class="muted" style="margin-top:var(--s-6)">Calculated with <a href="/">Dioba</a>. Statements are the studio\'s record of what it owes you, not financial advice.</p>');
+    '<p class="muted" style="margin-top:var(--s-6)">Calculated with <a href="/">Dioba</a>. Statements are the studio\'s record of what it owes you, not financial advice.</p>' +
+    '<p class="muted">Sharing revenue on your own game? <a href="/calculator/">Work out your team\'s split with the free calculator</a>.</p>');
 }
 
 module.exports = { teamPage, payoutsPage, monthPage, collaboratorPage };
