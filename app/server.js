@@ -38,6 +38,10 @@ const demo = require('./lib/demo');
 const people = require('./lib/people');
 const paddle = require('./lib/paddle');
 const signup = require('./lib/signup');
+const stores = require('./lib/stores');
+const itch = require('./lib/itch');
+const epic = require('./lib/epic');
+const ps = require('./lib/pages-stores');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -55,11 +59,12 @@ function rateLimiter(limit, windowMs) {
   };
 }
 
-/** Builds the request handler. Tests pass fakes for fetchJson (Steam) and mail. */
-function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = console }) {
+/** Builds the request handler. Tests pass fakes for fetchJson (Steam), itchFetch (itch.io: (path, key) => JSON) and mail. */
+function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch, log = console }) {
   const pay = config.paddle || paddle.config({});          // Paddle settings; plans stay off until they're filled in
   const payFetch = paddleFetch || ((u, o) => globalThis.fetch(u, o));
   const steamFetch = fetchJson || ((u) => steam.fetchJson(u));
+  const itchGet = itchFetch || ((p, key) => itch.fetchJson(p, key));
   const send = mail || ((msg) => sendMail(config, msg));
   const loginByIp = rateLimiter(10, 3600e3), loginByEmail = rateLimiter(5, 3600e3), demoByIp = rateLimiter(5, 3600e3);
   // Link emails (sign-up, login): at most 10 a day to one address and 200 an hour in all. Over a cap nothing is sent,
@@ -72,7 +77,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
   };
   // Expired demo studios are deleted every hour (and whenever a new demo starts)
   setInterval(() => { try { demo.cleanup(db); } catch (e) { log.error('Demo cleanup failed: ' + e.message); } }, 3600e3).unref();
-  const syncing = new Set();
+  const syncing = new Set(), itchSyncing = new Set();
   const secure = String(config.baseUrl || '').startsWith('https://');
   // On HTTPS the cookie gets the __Host- prefix: browsers then only accept it over HTTPS, for this exact host, with
   // Path=/, so no subdomain or plain-HTTP page can set or overwrite it.
@@ -133,12 +138,37 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
     return true;
   }
 
+  /** "Sync now" for itch.io, in the background. syncItch saves its own error (never the key) for the panel. */
+  function startItchSync(studioId) {
+    if (itchSyncing.has(studioId)) return false;
+    itchSyncing.add(studioId);
+    Promise.resolve().then(() => itch.syncItch(db, secret, studioId, { fetch: itchGet, log: (m) => (log.info ? log.info('Studio ' + studioId + ': ' + m) : null) }))
+      .catch((e) => log.error('Studio ' + studioId + ': itch.io sync failed: ' + e.message))
+      .finally(() => itchSyncing.delete(studioId));
+    return true;
+  }
+  /** What the studio home shows about itch.io and Epic (never a key: only its last 4 characters). */
+  function storesHome(studioId) {
+    const info = stores.keyInfo(db, studioId, 'itch');
+    const running = !!(info && info.running_since && Date.parse(info.running_since) > Date.now() - 7200e3);
+    return {
+      itch: { info, baseline: itch.baseline(db, studioId), syncing: itchSyncing.has(studioId) || running, hasData: stores.hasData(db, studioId, 'itch') },
+      epic: { imports: epic.listImports(db, studioId), hasData: stores.hasData(db, studioId, 'epic') }
+    };
+  }
+  /** A game's itch.io / Epic settings for its Revenue page: whether the studio has the store's sales, its products, the game's choice. */
+  function gameStores(game) {
+    const chosen = stores.gameProducts(db, game), out = {};
+    for (const s of stores.OTHER) out[s] = { has: stores.hasData(db, game.studio_id, s), products: stores.products(db, game.studio_id, s), chosen: chosen[s] };
+    return out;
+  }
+
   function home(res, sess, url) {
     const studio = studioOf(sess);
     const appNames = {};
     for (const r of db.prepare(`SELECT DISTINCT s.appid, n.name FROM sales s LEFT JOIN steam_names n ON n.studio_id = s.studio_id AND n.kind = 'app' AND n.steam_id = s.appid
       WHERE s.studio_id = ? ORDER BY s.appid`).all(studio.id)) appNames[r.appid] = r.name || 'App';
-    html(res, 200, pages.homePage({
+    html(res, 200, pages.homePage(Object.assign(storesHome(studio.id), {
       studio, csrf: sess.csrf, notice: noticeOf(url), serverIp: config.serverIp || 'this server\'s address',
       key: db.prepare('SELECT key_hint FROM steam_keys WHERE studio_id = ?').get(studio.id),
       state: db.prepare('SELECT * FROM sync_state WHERE studio_id = ?').get(studio.id),
@@ -146,7 +176,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       syncing: syncing.has(studio.id) || !!db.prepare("SELECT 1 FROM sync_runs WHERE studio_id = ? AND status = 'running' AND started_at > ?").get(studio.id, new Date(Date.now() - 7200e3).toISOString()),
       games: games.list(db, studio.id), currency: revenue.currency(db, studio.id), appNames, progress: progress(studio.id),
       people: [], roles: people.ROLES
-    }));
+    })));
   }
 
   function settingsView(res, sess, url) {
@@ -162,7 +192,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
   function progress(studioId) {
     const one = (sql) => !!db.prepare(sql).get(studioId);
     return {
-      revenue: one('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1') || one('SELECT 1 FROM imports WHERE studio_id = ? LIMIT 1') ||
+      revenue: one('SELECT 1 FROM sales WHERE studio_id = ? LIMIT 1') || one('SELECT 1 FROM imports WHERE studio_id = ? LIMIT 1') || one('SELECT 1 FROM store_sales WHERE studio_id = ? LIMIT 1') ||
         one('SELECT 1 FROM revenue_months WHERE studio_id = ? AND (override_cents IS NOT NULL OR other_cents != 0) LIMIT 1'),
       team: one('SELECT 1 FROM team_members WHERE studio_id = ? LIMIT 1'),
       sent: one('SELECT 1 FROM statements WHERE studio_id = ? LIMIT 1')
@@ -254,6 +284,17 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
     return html(res, 200, pages.importPage({ studio: studioOf(sess), csrf: sess.csrf, games: games.list(db, sess.studioId), game, draft, parsed, guess, preview, currency: cur, notice }));
   }
 
+  /** An uploaded Epic report's preview. ?col_date=2&... are the studio's own column choices; without them, Dioba's guess. */
+  function epicView(res, sess, studio, all, id, url) {
+    const draft = epic.getDraft(db, studio.id, id);
+    if (!draft) return flash(res, 'That upload has expired. Upload the file again.', true);
+    const base = { studio, csrf: sess.csrf, games: all, draft, notice: noticeOf(url) };
+    let pv;
+    try { pv = epic.preview(draft.content, draft.file_name, ps.colsFrom(Object.fromEntries(url.searchParams)) || undefined); }
+    catch (e) { return html(res, 200, ps.epicPreviewPage(Object.assign(base, { error: e.message, header: e.header, cols: e.cols }))); }
+    return html(res, 200, ps.epicPreviewPage(Object.assign(base, { pv })));
+  }
+
   return async function handle(req, res) {
     const url = new URL(req.url, 'http://local');
     const p = url.pathname.replace(/\/+$/, '') || '/';
@@ -326,7 +367,7 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
           }
           return html(res, 200, pp.collaboratorPage(view, opts), { 'Referrer-Policy': 'no-referrer' });
         }
-        if (!sess) return /^\/studio\/(games|team|payouts|history|settings|finance|finance\.csv)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
+        if (!sess) return /^\/studio\/(games|team|payouts|history|settings|finance|finance\.csv|epic)(\/|$)/.test(p) ? redirect(res, '/studio/login') : notFound(res, sess);
         const studio = studioOf(sess), all = games.list(db, studio.id);
         if (p === '/studio/team' || p === '/studio/payouts') return redirect(res, pages.gameUrl(all[0], p.slice(7)));   // addresses from before games
         if (p === '/studio/settings') return settingsView(res, sess, url);
@@ -343,11 +384,14 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
           return html(res, 200, pages.historyPage({ studio, csrf: sess.csrf, games: all, entries, gameNames: Object.fromEntries(all.map((g) => [g.id, g.name])),
             more: entries.length === 200 ? entries[entries.length - 1].id : null }));
         }
+        const ed = p.match(/^\/studio\/epic\/drafts\/(\d+)$/);
+        if (ed) return epicView(res, sess, studio, all, ed[1], url);
         if (!gm) return notFound(res, sess);
         const game = games.get(db, studio.id, gm[1]);
         if (!game) return notFound(res, sess);
         const rest = gm[2] || '', common = { studio, csrf: sess.csrf, games: all, game, notice: noticeOf(url) };
-        if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game), steam: usesSteam(studio.id) })));
+        if (rest === '') return html(res, 200, pages.gamePage(Object.assign(common, { settings: revenue.settings(db, game), revenue: revenue.rows(db, game), imports: imports.list(db, game), steam: usesSteam(studio.id),
+          stores: gameStores(game), storeSkipped: revenue.storeSkipped(db, game), storeOverlap: revenue.storeOverlap(db, game) })));
         if (rest === '/team') {
           const members = team.list(db, game.id), links = {};
           // Private links work without a login, so viewers don't get them
@@ -393,12 +437,12 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       }
       if (req.method !== 'POST') return html(res, 405, pages.messagePage('Not allowed', 'That page can\'t be opened this way.', ['Go to Dioba Sync', '/studio/']), { Allow: 'GET, HEAD, POST' });
       if (!sameOrigin(req)) return html(res, 403, pages.messagePage('Not allowed', 'That form came from another site.'));
-      const isUpload = !!gm && gm[2] === '/import';
-      let f, upload = null;
+      const isUpload = (!!gm && gm[2] === '/import') || p === '/studio/epic/upload';
+      let f, upload = null, params = new URLSearchParams();   // params: for fields sent several times (ticked products)
       try {
         const buf = await raw(req, isUpload ? MAX_UPLOAD : MAX_BODY);
         if (isUpload) { const mp = imports.multipart(buf, req.headers['content-type']); f = mp.fields; upload = mp.files.file || null; }
-        else f = Object.fromEntries(new URLSearchParams(buf.toString('utf8')));
+        else { params = new URLSearchParams(buf.toString('utf8')); f = Object.fromEntries(params); }
       } catch (e) {
         return html(res, 413, pages.messagePage('Too large', isUpload ? 'The file is larger than 5 MB. Export a shorter period.' : 'That was more than a form should send.'));
       }
@@ -536,6 +580,10 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       if (studio.demo_until && (p === '/studio/steam/key' || p === '/studio/sync')) {
         return flash(res, 'The demo can\'t connect to Steam. With your own account, Dioba imports your Steam sales every day.', true);
       }
+      // The demo can import Epic reports (local data, like its CSV imports) but never connects a store with a key
+      if (studio.demo_until && p.startsWith('/studio/itch/')) {
+        return flash(res, 'The demo can\'t connect to itch.io. With your own account, Dioba saves your itch.io sales every day.', true);
+      }
       if (p === '/studio/welcome') {   // the first-run step: name the first game and pick the currency
         const first = games.list(db, studio.id)[0];
         let name;
@@ -558,6 +606,59 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
       }
       if (p === '/studio/sync') {
         return flash(res, startSync(studio.id) ? 'Sync started. Refresh in a minute.' : 'A sync is already running.');
+      }
+      // ---------- itch.io: connect with an API key (checked with itch.io first), sync, disconnect ----------
+      if (p === '/studio/itch/key') {
+        const key = String(f.key || '').trim();
+        if (!/^[\x21-\x7e]{16,200}$/.test(key)) return flash(res, 'That doesn\'t look like an itch.io API key. Copy the whole key from itch.io/user/settings/api-keys.', true);
+        let found;
+        // The key never goes into a message, a log or the history: only its last 4 characters
+        try { found = await itch.check(itchGet, key); }
+        catch (e) { return flash(res, String(e.message || 'itch.io didn\'t answer.').split(key).join('…') + ' Nothing was saved.', true); }
+        const had = !!stores.keyInfo(db, studio.id, 'itch');
+        stores.setKey(db, secret, studio.id, 'itch', key);
+        log_(null, had ? 'itch.io key replaced' : 'itch.io connected', 'key ending in ' + key.slice(-4));
+        startItchSync(studio.id);
+        const n = found && Number(found.games);
+        return flash(res, 'itch.io is connected' + (Number.isFinite(n) ? ' (' + n + ' game' + (n === 1 ? '' : 's') + ' found)' : '') + '. The first sync has started: it sets the starting point, and sales count from then on.');
+      }
+      if (p === '/studio/itch/sync') {
+        if (!stores.keyInfo(db, studio.id, 'itch')) return flash(res, 'Connect itch.io first.', true);
+        return flash(res, startItchSync(studio.id) ? 'itch.io sync started. Refresh in a minute.' : 'An itch.io sync is already running.');
+      }
+      if (p === '/studio/itch/disconnect') {
+        const had = stores.removeKey(db, studio.id, 'itch');
+        const n = f.delete_data ? stores.deleteData(db, studio.id, 'itch') : null;
+        if (!had && n == null) return flash(res, 'itch.io isn\'t connected.', true);
+        if (had) log_(null, 'itch.io disconnected', n == null ? 'its saved sales were kept' : 'with its ' + n + ' saved sales row(s)');
+        else log_(null, 'itch.io sales deleted', n + ' row(s)');
+        return flash(res, (had ? 'itch.io is disconnected. ' : '') + (n == null ? 'The itch.io sales Dioba saved are kept.' : 'The itch.io sales Dioba saved are deleted.') +
+          (had ? ' You can also revoke the key on itch.io.' : ''));
+      }
+      // ---------- Epic Games Store: upload a report, check the preview, import; delete an import ----------
+      if (p === '/studio/epic/upload') {
+        let id;
+        try { id = epic.createDraft(db, studio.id, upload && upload.filename, upload && upload.data); } catch (e) { return flash(res, e.message, true); }
+        return redirect(res, '/studio/epic/drafts/' + id);
+      }
+      const ec = p.match(/^\/studio\/epic\/drafts\/(\d+)\/confirm$/);
+      if (ec) {
+        const draft = epic.getDraft(db, studio.id, ec[1]);
+        if (!draft) return flash(res, 'That upload has expired. Upload the file again.', true);
+        let r;
+        try { r = epic.confirm(db, studio.id, draft, ps.colsFrom(f) || undefined, who); }
+        catch (e) { return flash(res, e.message, true, '/studio/epic/drafts/' + draft.id); }
+        const dates = r.first + (r.last && r.last !== r.first ? ' to ' + r.last : '');
+        log_(null, 'Epic Games Store report imported', draft.file_name + ': ' + r.rows + ' row(s), ' + dates + (r.replaced ? ', replaced ' + r.replaced + ' earlier row(s)' : ''));
+        return flash(res, 'Imported ' + r.rows + ' Epic row(s), ' + dates + '.' + (r.replaced ? ' ' + r.replaced + ' row(s) already imported for those days were replaced.' : ''));
+      }
+      const ex = p.match(/^\/studio\/epic\/imports\/(\d+)\/delete$/);
+      if (ex) {
+        const imp = db.prepare("SELECT id, file_name, first_date, last_date FROM store_imports WHERE id = ? AND studio_id = ? AND store = 'epic'").get(Number(ex[1]), studio.id);
+        if (!imp) return flash(res, 'That import isn\'t in your studio.', true);
+        epic.removeImport(db, studio.id, imp.id);
+        log_(null, 'Epic Games Store import deleted', imp.file_name + (imp.first_date ? ', ' + imp.first_date + (imp.last_date !== imp.first_date ? ' to ' + imp.last_date : '') : ''));
+        return flash(res, 'Deleted the Epic import ' + imp.file_name + ' and its sales.');
       }
       if (p === '/studio/currency') {
         const before = revenue.currency(db, studio.id);
@@ -594,6 +695,21 @@ function createApp({ db, secret, config, fetchJson, mail, paddleFetch, log = con
         try { changed = revenue.saveSettings(db, game, f); } catch (e) { return flash(res, e.message, true, G()); }
         if (changed.length) log_(game.id, 'Revenue settings changed', changed.join('; '));
         return flash(res, 'Settings saved.', false, G());
+      }
+      // The Stores panel: itch.io's and Epic's cut, and which of the studio's products are this game's (none ticked = all)
+      if (rest === '/products') {
+        const changed = [];
+        // The cuts are checked before anything is saved; each store's product list is then saved in its own transaction
+        try { changed.push(...revenue.saveCuts(db, game, f)); } catch (e) { return flash(res, e.message + ' Nothing was saved.', true, G()); }
+        const before = stores.gameProducts(db, game);
+        for (const s of stores.OTHER) {
+          if (!f[s + '_sent']) continue;
+          const known = new Set(stores.products(db, studio.id, s).map((x) => x.id));   // only this studio's products
+          const list = stores.setGameProducts(db, game, s, params.getAll(s + '_product').filter((id) => known.has(id)));
+          if ((before[s] || []).join('\n') !== list.join('\n')) changed.push(stores.label(s) + ' products: ' + (list.length ? list.join(', ') : 'all'));
+        }
+        if (changed.length) log_(game.id, 'Store settings changed', changed.join('; '));
+        return flash(res, changed.length ? 'Stores saved.' : 'Nothing to save: nothing changed.', false, G());
       }
       if (rest === '/rename') {
         let name;

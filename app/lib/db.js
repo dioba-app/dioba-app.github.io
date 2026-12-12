@@ -233,6 +233,73 @@ CREATE TABLE IF NOT EXISTS history (
   what TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS store_keys (        -- API keys for stores other than Steam (lib/stores.js); today only itch.io
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  store TEXT NOT NULL CHECK (store IN ('itch')),
+  key_enc TEXT NOT NULL,                     -- AES-256-GCM, bound to 'studio:<id>:<store>' (lib/secret.js)
+  key_hint TEXT NOT NULL,                    -- last 4 characters, to recognise it
+  added_at TEXT NOT NULL,
+  last_ok_at TEXT,                           -- last good sync
+  last_error TEXT,                           -- last failed sync's message, in plain words; NULL after a good one
+  running_since TEXT,                        -- a sync is running (the daily timer and "Sync now" must not overlap)
+  PRIMARY KEY (studio_id, store)
+);
+CREATE TABLE IF NOT EXISTS store_imports (     -- a sales report file imported for a store without an API (Epic Games Store)
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  store TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  who TEXT NOT NULL DEFAULT '',
+  rows_used INTEGER NOT NULL,
+  first_date TEXT,
+  last_date TEXT
+);
+CREATE TABLE IF NOT EXISTS store_drafts (      -- an uploaded Epic report while the studio checks the preview; deleted after a day
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  store TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS store_sales (       -- daily sales from itch.io (sync) and Epic (imported reports), next to Steam's sales table
+  id INTEGER PRIMARY KEY,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  store TEXT NOT NULL CHECK (store IN ('itch', 'epic')),
+  date TEXT NOT NULL,                        -- YYYY-MM-DD (itch.io: the UTC day the sync saw the change; Epic: the report's date)
+  product_id TEXT NOT NULL,                  -- the store's game or offer id (or its name when a report has no id)
+  product_name TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',          -- ISO 3166-1 alpha-2, '' = not known
+  platform TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL,                    -- ISO 4217 code of the amounts below, e.g. USD
+  gross_units INTEGER NOT NULL DEFAULT 0,
+  returned_units INTEGER NOT NULL DEFAULT 0, -- positive
+  net_units INTEGER NOT NULL DEFAULT 0,
+  gross4 INTEGER NOT NULL DEFAULT 0,         -- amounts in currency x 10,000, before the store's cut
+  returns4 INTEGER NOT NULL DEFAULT 0,       -- refunds, positive
+  tax4 INTEGER NOT NULL DEFAULT 0,
+  net4 INTEGER NOT NULL DEFAULT 0,           -- gross less refunds less tax, before the store's cut (like Steam's net)
+  import_id INTEGER REFERENCES store_imports(id) ON DELETE CASCADE   -- NULL = from the itch.io sync
+);
+CREATE INDEX IF NOT EXISTS store_sales_by_date ON store_sales (studio_id, store, date);
+CREATE TABLE IF NOT EXISTS itch_snapshots (    -- itch.io's lifetime totals per game, once a day: a day's sales = the difference
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  itch_game_id TEXT NOT NULL,
+  taken_on TEXT NOT NULL,                    -- YYYY-MM-DD (UTC)
+  title TEXT NOT NULL DEFAULT '',
+  earnings TEXT NOT NULL,                    -- JSON {"USD": 5047, ...}: itch.io's earnings[].amount per currency, in cents
+  purchases INTEGER NOT NULL DEFAULT 0,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (studio_id, itch_game_id, taken_on)
+);
+CREATE TABLE IF NOT EXISTS game_products (     -- which itch.io / Epic products belong to a game; none for a store = all of them
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  studio_id INTEGER NOT NULL REFERENCES studios(id) ON DELETE CASCADE,
+  store TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  PRIMARY KEY (game_id, store, product_id)
+);
 CREATE TABLE IF NOT EXISTS admin_events (     -- what was done to accounts from dioba.app/admin
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,
@@ -254,6 +321,12 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 14: itch.io sync and Epic Games Store imports (the new tables are in SCHEMA). Each game gets the store's cut
+  // for both: itch.io reports gross revenue and keeps 10% by default; Epic keeps nothing of a game's first $1M a year,
+  // then 12% (studios above that set 12).
+  for (const [col, type] of [['itch_cut_pct', 'REAL NOT NULL DEFAULT 10'], ['epic_cut_pct', 'REAL NOT NULL DEFAULT 0']]) {
+    if (!columns(db, 'games').includes(col)) db.exec('ALTER TABLE games ADD COLUMN ' + col + ' ' + type);
+  }
   // Release 13: more of Steam's sales fields (units sold, returned and activated, discounts, sale type). Rows saved
   // before have none of them, so every studio with a Steam key downloads its whole Steam history again once.
   const salesCols = columns(db, 'sales');

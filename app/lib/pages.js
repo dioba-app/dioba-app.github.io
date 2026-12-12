@@ -8,6 +8,8 @@ const monthLabel = (ym) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Au
 const hidden = (csrf) => '<input type="hidden" name="csrf" value="' + esc(csrf) + '">';
 const when = (iso) => esc(String(iso || '').replace('T', ' ').replace(/:\d\dZ$/, ' UTC'));
 const gameUrl = (g, rest = '') => '/studio/games/' + Number(g.id) + rest;
+// itch.io and Epic: their HTML is in pages-stores.js, which uses this file's helpers, so it loads on first use
+const ps = () => require('./pages-stores');
 
 const STYLE = `
   .app { padding: var(--s-6) 0 var(--s-8); overflow-wrap: break-word; }
@@ -211,7 +213,7 @@ function confirmSignupPage(token) {
 /** The bar on every page of a demo studio. */
 function demoBar(studio) {
   const min = Math.max(0, Math.round((Date.parse(studio.demo_until) - Date.now()) / 60000));
-  return '<div class="demo-bar" role="note"><b>Demo studio.</b> Change anything: it\'s your own copy. Nothing is emailed, Steam can\'t be connected, and this demo is deleted ' +
+  return '<div class="demo-bar" role="note"><b>Demo studio.</b> Change anything: it\'s your own copy. Nothing is emailed, Steam and itch.io can\'t be connected, and this demo is deleted ' +
     (min >= 90 ? 'in about ' + Math.round(min / 60) + ' hours' : 'in ' + min + ' minutes') + '. <a href="/reserve.html">Want it for your game? Reserve a founding spot</a></div>';
 }
 
@@ -311,7 +313,7 @@ function homePage(d) {
   // A brand-new studio sees the first step, the checklist and Steam; games, history and settings come once the game has a name
   if (fresh) {
     return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">Logged in as ' + esc(studio.personEmail || studio.email) + '</p>' + notice(d.notice) +
-      welcome + start + '<section class="panel" style="margin-top:var(--s-5)">' + steamPanel + '</section>', { studio, csrf, games, home: true });
+      welcome + start + '<section class="panel" style="margin-top:var(--s-5)">' + steamPanel + '</section>' + (d.itch ? '<div style="margin-top:var(--s-5)">' + ps().homePanels(d) + '</div>' : ''), { studio, csrf, games, home: true });
   }
   return layout('Your studio', '<h1 class="h1">' + esc(studio.name) + '</h1><p class="muted">' + (studio.demo_until ? 'A demo studio with a sample game' : 'Logged in as ' + esc(studio.personEmail || studio.email) + (studio.role && studio.role !== 'owner' ? ' (' + (studio.role === 'viewer' ? 'viewer: you can see everything but change nothing' : 'editor') + ')' : '')) + '</p>' + notice(d.notice) + start +
     '<div class="grid"><section class="panel">' + steamPanel + '</section>' +
@@ -320,7 +322,8 @@ function homePage(d) {
     (apps.length ? '<p class="muted" style="margin-top:var(--s-3)">Steam apps seen in your sales: ' + apps.map((a) => esc(appNames[a]) + ' (' + esc(a) + ')').join(', ') + '.</p>' : '') +
     '<form method="post" action="/studio/games/add" class="row" style="margin-top:var(--s-4)">' + hidden(csrf) +
     '<label class="f">New game<input class="input" name="name" required maxlength="80" placeholder="Game name" style="width:14rem"></label><button class="btn btn-sm" type="submit">Add game</button></form></section></div>' +
-    '<div class="grid three" style="margin-top:0"><section class="panel"><h2>Finances</h2><p class="muted">Steam\'s gross sales, refunds, tax and net sales, by country, platform and product, compared with the period before.</p><a class="btn btn-sm" href="/studio/finance">See your finances</a></section>' +
+    (d.itch ? ps().homePanels(d) : '') +
+    '<div class="grid three" style="margin-top:0"><section class="panel"><h2>Finances</h2><p class="muted">Gross sales, refunds, tax and net sales from Steam, itch.io and Epic, by country, platform and product, compared with the period before.</p><a class="btn btn-sm" href="/studio/finance">See your finances</a></section>' +
     '<section class="panel"><h2>History</h2><p class="muted">Every change to revenue, teams, deals, imports and statements, with who made it and when.</p><a class="btn btn-sm" href="/studio/history">See the history</a></section>' +
     '<section class="panel"><h2>Settings</h2><p class="muted">The currency you pay in, the people who can log in, ' + (studio.demo_until ? 'and the studio\'s plan.' : 'your plan, and deleting the studio.') + '</p><a class="btn btn-sm" href="/studio/settings">Open settings</a></section></div>',
   { studio, csrf, games, home: true });
@@ -501,6 +504,8 @@ function gamePage(d) {
   const { studio, csrf, games, game, settings: s, revenue, imports, steam } = d;
   const cur = s.currency;
   const anyImports = revenue.some((r) => r.importCents);
+  const st = d.stores || {};
+  const itch = !!(st.itch && st.itch.has), epic = !!(st.epic && st.epic.has);   // a store's column shows once the studio has its sales
   const thisMonth = new Date().toISOString().slice(0, 7);
   const lastMonth = (() => { const t = new Date(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() - 1); return t.toISOString().slice(0, 7); })();
   const fid = 'revform';                                   // every month's inputs belong to this one form
@@ -512,6 +517,7 @@ function gamePage(d) {
         '<td><input form="' + fid + '" class="input s" name="' + n('usd_rate') + '" inputmode="decimal" value="' + (r.rateIsDefault ? '' : esc(r.rate)) + '" placeholder="' + esc(r.rate) + '" aria-label="Exchange rate for ' + label + '"></td>' +
         '<td>' + money(r.steamPayoutCents, cur) + '</td>' : '') +
       (anyImports ? '<td>' + money(r.importCents, cur) + '</td>' : '') +
+      (itch ? '<td>' + money(r.itchCents || 0, cur) + '</td>' : '') + (epic ? '<td>' + money(r.epicCents || 0, cur) + '</td>' : '') +
       '<td><input form="' + fid + '" class="input" name="' + n('other') + '" inputmode="decimal" value="' + (r.otherCents ? (r.otherCents / 100).toFixed(2) : '') + '" placeholder="0.00" aria-label="Other stores for ' + label + '"></td>' +
       '<td><input form="' + fid + '" class="input" name="' + n('override') + '" inputmode="decimal" value="' + (r.overrideCents != null ? (r.overrideCents / 100).toFixed(2) : '') + '" placeholder="—" aria-label="Amount received for ' + label + '"></td>' +
       '<td class="b">' + money(r.receivedCents, cur) + '</td></tr>';
@@ -545,20 +551,23 @@ function gamePage(d) {
     '<p style="margin:var(--s-4) 0 0"><button class="btn btn-sm" type="submit">Upload and check</button></p></form></section>';
 
   const head = '<tr><th>Month</th>' + (steam ? '<th>Steam net (USD)</th><th>Steam\'s cut %</th><th>Rate</th><th>Steam payout</th>' : '') +
-    (anyImports ? '<th>Imported</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th></tr>';
+    (anyImports ? '<th>Imported</th>' : '') + (itch ? '<th>itch.io</th>' : '') + (epic ? '<th>Epic</th>' : '') + '<th>Other stores</th><th>Actually received</th><th>Revenue used</th></tr>';
+  const storesText = [itch && 'itch.io', epic && 'Epic'].filter(Boolean).join(' and ');
+  const fromStores = storesText ? ', plus ' + storesText + ' net sales less their cut (USD times the rate)' : '';
   const explain = steam
-    ? 'Steam\'s net sales less Steam\'s cut, times the exchange rate, plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.'
-    : 'Imported reports plus other stores, unless you type the amount that actually reached your bank; that amount is then used instead.';
+    ? 'Steam\'s net sales less Steam\'s cut, times the exchange rate' + fromStores + ', plus imported reports and other stores. Type a month\'s cut or rate to change only that month, or the amount that actually reached your bank to use it instead.'
+    : (storesText ? storesText + ' net sales less their cut (USD times the rate), plus imported' : 'Imported') + ' reports plus other stores, unless you type the amount that actually reached your bank; that amount is then used instead.';
 
   return layout(game.name, '<h1 class="h1">' + esc(game.name) + '</h1>' + notice(d.notice) +
     '<div class="grid">' + (steam ? settingsPanel + importPanel + '</div><div class="grid" style="margin-top:0">' + addMonth : addMonth + importPanel) + '</div>' +
     (imports.length ? '<h2>Imported reports</h2><div class="wrap" style="margin-bottom:var(--s-6)"><table><tr><th>Store</th><th class="l">File</th><th>Months</th><th>Total</th><th>Imported</th><th></th></tr>' + importRows + '</table></div>' : '') +
-    '<h2>Revenue received</h2><p class="muted">' + explain + '</p>' +
+    '<h2>Revenue received</h2><p class="muted">' + explain + '</p>' + ps().storeNotices(Object.assign({}, d, { currency: cur })) +
     (revenue.length ? '<form id="' + fid + '" method="post" action="' + gameUrl(game, '/revenue/save') + '">' + hidden(csrf) + '</form>' +
       '<div class="wrap"><table>' + head + revRows + '</table></div>' +
       '<div class="savebar"><button form="' + fid + '" class="btn btn-primary" type="submit">Save revenue</button><span class="muted">Saves every month\'s changes at once. Leave a box empty to use what Dioba works out.</span></div>'
-      : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam on the <a href="/studio/">Studio</a> page') + '.</p>') +
+      : '<p class="panel muted">No revenue yet. Add a month by hand or import a sales report above' + (steam ? '' : ', or connect Steam or itch.io on the <a href="/studio/">Studio</a> page') + '.</p>') +
     (revenue.length ? '<div class="next-steps"><a class="btn btn-sm" href="' + gameUrl(game, '/team') + '">Next: the people you pay and their deal →</a><a class="btn btn-sm" href="' + gameUrl(game, '/payouts') + '">Payouts and statements →</a></div>' : '') +
+    ps().gameStoresPanel(d) +
     '<section class="panel edit-only" style="margin-top:var(--s-6)"><h2>This game</h2><form method="post" action="' + gameUrl(game, '/rename') + '" class="row">' + hidden(csrf) +
     '<label class="f">Name<input class="input" name="name" value="' + esc(game.name) + '" required maxlength="80" style="width:14rem;max-width:100%"></label><button class="btn btn-sm" type="submit">Rename</button></form>' +
     (steam ? '' : '<details style="margin-top:var(--s-4)"><summary class="muted" style="cursor:pointer">Steam settings (for when you connect Steam)</summary><form method="post" action="' + gameUrl(game, '/settings') + '" style="margin-top:var(--s-3)">' + hidden(csrf) + steamFields + '</form></details>') +

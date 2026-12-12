@@ -1,9 +1,11 @@
 'use strict';
 /*
  * Monthly revenue a game actually brought in: its Steam net sales (USD), less Steam's cut, times the exchange
- * rate, plus imported store reports and other stores typed by hand, unless the studio typed the amount that
- * reached the bank. Amounts in the studio's currency are whole cents.
+ * rate, plus its itch.io and Epic sales (synced or imported, lib/stores.js) less each store's cut, plus imported
+ * store reports and other stores typed by hand, unless the studio typed the amount that reached the bank.
+ * Amounts in the studio's currency are whole cents.
  */
+const stores = require('./stores');
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -59,7 +61,28 @@ function saveSettings(db, game, f) {
   db.prepare('UPDATE studio_settings SET currency = ? WHERE studio_id = ?').run(next.currency, game.studio_id);
   db.prepare('UPDATE games SET steam_cut_pct = ?, usd_rate = ?, start_month = ?, apps = ? WHERE id = ? AND studio_id = ?')
     .run(next.steam_cut_pct, next.usd_rate, next.start_month, next.apps, game.id, game.studio_id);
-  return Object.keys(next).filter((k) => String(cur[k]) !== String(next[k])).map((k) => k + ': ' + (cur[k] === '' ? '(empty)' : cur[k]) + ' → ' + (next[k] === '' ? '(empty)' : next[k]));
+  const changed = Object.keys(next).filter((k) => String(cur[k]) !== String(next[k])).map((k) => k + ': ' + (cur[k] === '' ? '(empty)' : cur[k]) + ' → ' + (next[k] === '' ? '(empty)' : next[k]));
+  return changed.concat(saveCuts(db, game, f));
+}
+
+/** Saves the itch.io and Epic cuts a form sent (a store's field left out keeps its cut). Returns what changed. */
+function saveCuts(db, game, f) {
+  const out = [], next = {};
+  for (const s of stores.OTHER) {                 // check every field first, so a bad one saves nothing
+    const col = stores.STORES[s].cutCol;
+    if (f[col] === undefined) continue;
+    let v;
+    try { v = num(f[col], { min: 0, max: 100 }); } catch (e) { v = null; }
+    if (v == null) throw new Error(stores.label(s) + '\'s cut must be a number from 0 to 100.');
+    next[s] = v;
+  }
+  for (const s of Object.keys(next)) {
+    const col = stores.STORES[s].cutCol, v = next[s];
+    if (Number(game[col]) === v) continue;
+    db.prepare('UPDATE games SET ' + col + ' = ? WHERE id = ? AND studio_id = ?').run(v, game.id, game.studio_id);
+    out.push(stores.label(s) + '\'s cut %: ' + (game[col] == null ? stores.STORES[s].defaultCut : game[col]) + ' → ' + v);
+  }
+  return out;
 }
 
 /** Saves one month's corrections. Returns a description of the change, or '' if nothing changed. */
@@ -116,7 +139,8 @@ function rows(db, game) {
   const typed = Object.fromEntries(db.prepare('SELECT * FROM revenue_months WHERE game_id = ?').all(game.id).map((r) => [r.month, r]));
   const imported = Object.fromEntries(db.prepare(`SELECT m.month, SUM(m.cents) AS cents FROM import_months m JOIN imports i ON i.id = m.import_id
     WHERE i.game_id = ? GROUP BY m.month`).all(game.id).map((r) => [r.month, Number(r.cents)]));
-  const months = Object.keys(steam).concat(Object.keys(imported), Object.keys(typed).filter((m) => typed[m].other_cents || typed[m].override_cents != null)).sort();
+  const store = storeMonths(db, game, s);
+  const months = Object.keys(steam).concat(Object.keys(imported), Object.keys(store), Object.keys(typed).filter((m) => typed[m].other_cents || typed[m].override_cents != null)).sort();
   if (!months.length) return [];
   const first = s.start_month || months[0];
   const last = months[months.length - 1];
@@ -130,12 +154,79 @@ function rows(db, game) {
     const other = t.other_cents || 0;
     const importCents = imported[month] || 0;
     const override = t.override_cents ?? null;
+    const st = store[month] ? storeCents(store[month], rate, game) : { itch: 0, epic: 0 };
     return {
       month, steamUsd, cut, rate, cutIsDefault: t.steam_cut_pct == null, rateIsDefault: t.usd_rate == null,
-      steamPayoutCents, importCents, otherCents: other, overrideCents: override,
-      receivedCents: override != null ? override : steamPayoutCents + importCents + other
+      steamPayoutCents, importCents, itchCents: st.itch, epicCents: st.epic, otherCents: other, overrideCents: override,
+      receivedCents: override != null ? override : steamPayoutCents + importCents + st.itch + st.epic + other
     };
   });
 }
 
-module.exports = { currency, settings, saveSettings, saveMonth, addMonth, rows, monthRange, num, appList, MONTH };
+/* ---------- itch.io and Epic ---------- */
+
+/**
+ * A game's itch.io and Epic net sales per month, only in currencies Dioba can turn into the studio's currency:
+ * USD (with the month's rate, like Steam) and the studio's own currency (as it is). Others are left out (storeSkipped).
+ */
+function storeMonths(db, game, s) {
+  const own = stores.isoCurrency(s.currency);
+  const out = {};
+  for (const [month, byStore] of Object.entries(stores.monthlyNet(db, game))) {
+    for (const [store, byCur] of Object.entries(byStore)) {
+      for (const [cur, net4] of Object.entries(byCur)) {
+        if (cur !== 'USD' && cur !== own) continue;
+        const m = out[month] = out[month] || {};
+        const t = m[store] = m[store] || { usd4: 0, own4: 0 };
+        if (cur === 'USD') t.usd4 += net4; else t.own4 += net4;
+      }
+    }
+  }
+  return out;
+}
+
+/** One month's itch.io and Epic revenue in the studio's currency, in cents, after each store's cut. */
+function storeCents(month, rate, game) {
+  const out = { itch: 0, epic: 0 };
+  for (const s of stores.OTHER) {
+    const t = month[s];
+    if (!t) continue;
+    const keep = 1 - stores.cutOf(game, s) / 100;
+    out[s] = Math.round((t.usd4 * rate + t.own4) * keep / 100);   // net4 is 1/10,000ths: / 100 gives cents
+  }
+  return out;
+}
+
+/** itch.io and Epic sales left out of a game's revenue because of their currency: [{ store, currency, net4 }]. */
+function storeSkipped(db, game) {
+  const own = stores.isoCurrency(currency(db, game.studio_id));
+  const sums = {};
+  for (const byStore of Object.values(stores.monthlyNet(db, game))) {
+    for (const [store, byCur] of Object.entries(byStore)) {
+      for (const [cur, net4] of Object.entries(byCur)) {
+        if (cur === 'USD' || cur === own) continue;
+        const k = store + ' ' + cur;
+        sums[k] = sums[k] || { store, currency: cur, net4: 0 };
+        sums[k].net4 += net4;
+      }
+    }
+  }
+  return Object.values(sums).filter((x) => x.net4 !== 0);
+}
+
+/**
+ * Months that may be counted twice: the game has synced or imported itch.io / Epic sales and also a generic CSV
+ * import (the "Import a sales report" form) whose store name looks like the same store. [{ month, store, importStore }].
+ */
+function storeOverlap(db, game) {
+  const net = stores.monthlyNet(db, game);
+  const looks = { itch: /itch/i, epic: /epic/i };
+  const out = [];
+  for (const r of db.prepare(`SELECT DISTINCT m.month, i.store FROM import_months m JOIN imports i ON i.id = m.import_id
+    WHERE i.game_id = ? AND i.studio_id = ? ORDER BY m.month`).all(game.id, game.studio_id)) {
+    for (const s of stores.OTHER) if (looks[s].test(r.store) && net[r.month] && net[r.month][s]) out.push({ month: r.month, store: s, importStore: r.store });
+  }
+  return out;
+}
+
+module.exports = { currency, settings, saveSettings, saveCuts, saveMonth, addMonth, rows, storeSkipped, storeOverlap, monthRange, num, appList, MONTH };

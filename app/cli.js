@@ -6,8 +6,9 @@
  *   node cli.js init                         create the secret key file (once, as root)
  *   node cli.js add-studio "Name" email      add a studio, prints its number
  *   node cli.js set-key <studio>             paste the Steam Financial Web API key (hidden; checked with Steam)
- *   node cli.js studios                      list studios and their sync status
- *   node cli.js sync [<studio>|--all]        download new and changed Steam sales
+ *   node cli.js studios                      list studios and their Steam and itch.io sync status
+ *   node cli.js sync [<studio>|--all]        download new and changed Steam sales, then itch.io's totals
+ *                                            (each store the studio has a key for; the itch.io key is added on the website)
  *   node cli.js report <studio>              net Steam sales per month and game
  *   node cli.js delete-studio <studio>       delete a studio and all its data
  *   node cli.js set-free email on|off        whether a studio needs a paid plan (beta studios: on = free)
@@ -21,6 +22,8 @@ const secretLib = require('./lib/secret');
 const studios = require('./lib/studios');
 const { syncStudio, monthlyReport } = require('./lib/sync');
 const steam = require('./lib/steam');
+const itch = require('./lib/itch');
+const stores = require('./lib/stores');
 
 const DB_FILE = process.env.DIOBA_APP_DB || '/var/lib/dioba-app/dioba-app.db';
 
@@ -43,6 +46,25 @@ function hiddenPrompt(question) {
     rl._writeToOutput = (s) => { if (s.includes(question)) process.stdout.write(s); };
     rl.question(question, (a) => { rl.close(); process.stdout.write('\n'); resolve(a); });
   });
+}
+
+/**
+ * What `sync` runs: [{ store: 'steam'|'itch', id }]. --all (or nothing): every Steam key, then every itch.io key.
+ * One studio: each store it has a key for (Steam when it has neither, so the usual "no key yet" error shows).
+ */
+function syncTargets(db, arg) {
+  const ids = (sql) => db.prepare(sql).all().map((r) => r.id);
+  if (!arg || arg === '--all') {
+    return ids('SELECT studio_id AS id FROM steam_keys ORDER BY studio_id').map((id) => ({ store: 'steam', id }))
+      .concat(ids("SELECT studio_id AS id FROM store_keys WHERE store = 'itch' ORDER BY studio_id").map((id) => ({ store: 'itch', id })));
+  }
+  const id = Number(arg);
+  const hasSteam = !!db.prepare('SELECT 1 FROM steam_keys WHERE studio_id = ?').get(id);
+  const hasItch = !!stores.keyInfo(db, id, 'itch');
+  const out = [];
+  if (hasSteam || !hasItch) out.push({ store: 'steam', id });
+  if (hasItch) out.push({ store: 'itch', id });
+  return out;
 }
 
 const usd = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -73,18 +95,23 @@ async function main(argv) {
     } else if (cmd === 'studios') {
       const rows = studios.listStudios(db);
       if (!rows.length) console.log('No studios yet. Add one: node cli.js add-studio "Name" email@example.com');
-      rows.forEach((r) => console.log(['#' + r.id, r.name, r.email, r.key_hint ? 'key …' + r.key_hint : 'no key',
-        r.sales_rows + ' sales rows', r.last_ok_at ? 'last sync ' + r.last_ok_at : 'never synced', r.last_error ? 'ERROR: ' + r.last_error : ''].filter(Boolean).join('  |  ')));
+      rows.forEach((r) => {
+        const k = stores.keyInfo(db, r.id, 'itch');
+        const itchPart = k ? ['itch.io key …' + k.key_hint, k.running_since ? 'itch.io syncing since ' + k.running_since : '',
+          k.last_ok_at ? 'itch.io last sync ' + k.last_ok_at : 'itch.io never synced', k.last_error ? 'itch.io ERROR: ' + k.last_error : ''] : [];
+        console.log(['#' + r.id, r.name, r.email, r.key_hint ? 'key …' + r.key_hint : 'no key',
+          r.sales_rows + ' sales rows', r.last_ok_at ? 'last sync ' + r.last_ok_at : 'never synced', r.last_error ? 'ERROR: ' + r.last_error : '',
+          ...itchPart].filter(Boolean).join('  |  '));
+      });
     } else if (cmd === 'sync') {
       const secret = secretLib.loadSecret();
-      const ids = (!args[0] || args[0] === '--all')
-        ? db.prepare('SELECT studio_id AS id FROM steam_keys ORDER BY studio_id').all().map((r) => r.id)
-        : [Number(args[0])];
       let failed = 0;
-      for (const id of ids) {
+      for (const { store, id } of syncTargets(db, args[0])) {
+        const log = (m) => console.log('Studio ' + id + ': ' + m);
         try {
-          await syncStudio(db, secret, id, { log: (m) => console.log('Studio ' + id + ': ' + m) });
-        } catch (e) { failed++; console.error('Studio ' + id + ': sync failed: ' + e.message); }
+          if (store === 'itch') await itch.syncItch(db, secret, id, { log });
+          else await syncStudio(db, secret, id, { log });
+        } catch (e) { failed++; console.error('Studio ' + id + ': ' + stores.label(store) + ' sync failed: ' + e.message); }
       }
       if (failed) process.exitCode = 1;
     } else if (cmd === 'report') {
@@ -108,4 +135,6 @@ async function main(argv) {
   }
 }
 
-main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
+if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
+
+module.exports = { syncTargets };   // for tests

@@ -1,5 +1,5 @@
 // Studio A's data can't be read or changed by studio B by changing the numbers in an address (IDOR), on any page
-// or form of the web app: games, revenue, imports, team, payouts, statements, history. Run: node tests/app_isolation.test.js
+// or form of the web app: games, revenue, imports, team, payouts, statements, history, itch.io and Epic. Run: node tests/app_isolation.test.js
 'use strict';
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -15,6 +15,8 @@ const revenue = require('../app/lib/revenue');
 const team = require('../app/lib/team');
 const imports = require('../app/lib/imports');
 const payouts = require('../app/lib/payouts');
+const stores = require('../app/lib/stores');
+const epic = require('../app/lib/epic');
 const { createApp } = require('../app/server');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dioba-idor-'));
@@ -31,16 +33,25 @@ revenue.addMonth(db, gA, '2026-08', '1000');
 team.add(db, gA, { name: 'Ana Secret', role: 'Composer', email: 'ana@alpha.games', share_pct: '10', starts: 'first' });
 const memberA = db.prepare('SELECT id FROM team_members WHERE studio_id = ?').get(A).id;
 const csv = Buffer.from('date,amount\n2026-07-03,500\n');
-const confirmed = imports.createDraft(db, gA, 'itch.io', 'a.csv', csv);
+const confirmed = imports.createDraft(db, gA, 'Alphastore', 'a.csv', csv);
 imports.confirm(db, gA, imports.getDraft(db, gA, confirmed), imports.options(imports.parse(csv.toString()), { date_col: 0, amount_col: 1 }));
 const importA = db.prepare('SELECT id FROM imports WHERE studio_id = ?').get(A).id;
 const draftA = imports.createDraft(db, gA, 'Epic', 'b.csv', csv);
+// A's itch.io key, snapshot and synced sales, an Epic import and draft, and its game's product choice
+stores.setKey(db, secret, A, 'itch', 'alphaItchKey0123456789secret');
+db.prepare("INSERT INTO itch_snapshots (studio_id, itch_game_id, taken_on, title, earnings, purchases) VALUES (?, '77', '2026-08-01', 'Alpha Secret Product', '{\"USD\":123456}', 9)").run(A);
+db.prepare("INSERT INTO store_sales (studio_id, store, date, product_id, product_name, currency, net4, gross4) VALUES (?, 'itch', '2026-08-02', '77', 'Alpha Secret Product', 'USD', 4440000, 4440000)").run(A);
+const epicCsv = Buffer.from('Date,Offer Name,Offer ID,Net Revenue (USD)\n2026-08-03,Alpha Epic Secret,offA,321.00\n');
+const epicImportA = epic.confirm(db, A, epic.createDraft(db, A, 'alpha-epic.csv', epicCsv), null, 'a@alpha.games').id;
+const epicDraftA = epic.createDraft(db, A, 'alpha-epic2.csv', epicCsv);
+stores.setGameProducts(db, gA, 'itch', ['77']);
 
 // Studio B, logged in, with its own game
 const B = studios.addStudio(db, 'Beta Games', 'b@beta.games');
 const gB = games.list(db, B)[0];
 
-const tables = ['games', 'revenue_months', 'team_members', 'imports', 'import_months', 'import_drafts', 'statements', 'history', 'studio_settings'];
+const tables = ['games', 'revenue_months', 'team_members', 'imports', 'import_months', 'import_drafts', 'statements', 'history', 'studio_settings',
+  'store_keys', 'store_imports', 'store_drafts', 'store_sales', 'itch_snapshots', 'game_products'];
 function snapshotA() {
   const out = {};
   for (const t of tables) {
@@ -63,7 +74,8 @@ function req(method, p, { form, cookie } = {}) {
   });
 }
 const msg = (r) => decodeURIComponent(String(r.headers.location || '')).replace(/\+/g, ' ');
-const secretsOfA = ['Alpha Games', 'Ana Secret', 'ana@alpha.games', 'a@alpha.games', 'itch.io', '1,000.00', '500.00'];
+const secretsOfA = ['Alpha Games', 'Ana Secret', 'ana@alpha.games', 'a@alpha.games', 'Alphastore', '1,000.00', '500.00',
+  'Alpha Secret Product', 'Alpha Epic Secret', 'alpha-epic', '1,234.56', '444.00', '321.00', 'cret'];
 
 const tests = [];
 const test = (n, fn) => tests.push([n, fn]);
@@ -83,10 +95,33 @@ test("B can't open any of A's pages", async () => {
     assert.strictEqual(r.status, 404, p);
     for (const s of secretsOfA) assert.ok(!r.body.includes(s), p + ' shows ' + s);
   }
-  for (const p of ['/studio/', '/studio/history']) {
+  for (const p of ['/studio/', '/studio/history', '/studio/games/' + gB.id]) {
     const r = await req('GET', p, { cookie: b.cookie });
     for (const s of secretsOfA) assert.ok(!r.body.includes(s), p + ' shows ' + s);
   }
+  // A's Epic draft, by its number: B is sent back to its own studio, with nothing of A's
+  const r = await req('GET', '/studio/epic/drafts/' + epicDraftA, { cookie: b.cookie });
+  assert.strictEqual(r.status, 303);
+  assert.match(msg(r), /upload has expired/);
+});
+
+test("B can't use, delete or import A's itch.io and Epic data", async () => {
+  const before = snapshotA();
+  const cases = [
+    ['/studio/epic/drafts/' + epicDraftA + '/confirm', {}, /upload has expired/],
+    ['/studio/epic/imports/' + epicImportA + '/delete', {}, /isn't in your studio/],
+    ['/studio/games/' + gA.id + '/products', { itch_sent: '1', itch_product: '77', itch_cut_pct: '50' }, /That game isn't in your studio/],
+    ['/studio/itch/sync', {}, /Connect itch.io first/],
+    ['/studio/itch/disconnect', { delete_data: '1' }, /ok=|err=/],                  // B's own (empty) data only
+    ['/studio/games/' + gB.id + '/products', { itch_sent: '1', itch_product: '77' }, /ok=/]
+  ];
+  for (const [p, f, re] of cases) {
+    const r = await req('POST', p, { cookie: b.cookie, form: Object.assign({ csrf: b.csrf }, f) });
+    assert.match(msg(r), re, p + ' ' + msg(r));
+  }
+  assert.deepStrictEqual(snapshotA(), before);
+  assert.deepStrictEqual(stores.gameProducts(db, gB).itch, null, "A's product id can't be given to B's game");
+  assert.strictEqual(stores.getKey(db, secret, A, 'itch'), 'alphaItchKey0123456789secret');
 });
 
 test("B can't change A's game through any form", async () => {

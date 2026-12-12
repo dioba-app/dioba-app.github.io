@@ -2,7 +2,8 @@
 /*
  * The public demo (dioba.app/studio/demo). Each visitor gets their own throwaway studio with a sample game, filled
  * in like a real one: six months of revenue, an amount to recoup and three people with different deals, plus sample
- * Steam sales for the same months (for the Finances page) that add up to about the typed revenue. They can
+ * Steam sales for the same months (for the Finances page) that add up to about the typed revenue, and smaller
+ * itch.io and Epic sales for those months (on top: the typed revenue stays what it is). They can
  * change anything. Nothing is emailed (statements are marked sent without leaving the server), Steam can't be
  * connected, and the studio deletes itself after DEMO_HOURS. Demos are also test accounts on the admin page.
  */
@@ -41,6 +42,7 @@ function create(db, nowMs = Date.now()) {
     db.prepare('UPDATE team_members SET name = ?, email = ? WHERE id = ?').run(name, name.split(/\s/)[0].toLowerCase() + '@example.com', m.id);
   }
   sampleSales(db, id);
+  sampleStoreSales(db, id);
   return id;
 }
 
@@ -162,10 +164,94 @@ function sampleSales(db, studioId) {
   });
 }
 
+/* ---------- Sample itch.io and Epic sales ---------- */
+
+// The sample game on the other stores: smaller than Steam, as for most studios. share = of the month's Steam net.
+const STORE_SAMPLE = {
+  itch: { share: 0.05, refund: 0.02, products: [{ id: '2871034', name: 'Moonlit Harbor', price: 17.99, share: 1 }] },
+  epic: { share: 0.12, refund: 0.04, products: [
+    { id: 'b6f1c0a2e9d84c4f9a3e5d7c1b2a4f60', name: 'Moonlit Harbor', price: 19.99, share: 1 },
+    { id: '4e2d9b7a1c3f4e8a9b6d2c5f7a1e3b90', name: 'Moonlit Harbor - Tidewater', price: 6.99, share: 0.25, fromMonth: 2 }] }
+};
+const ITCH_BEFORE = { cents: 184630, purchases: 131, downloads: 412 };   // "lifetime before connecting" (the baseline snapshot)
+
+/**
+ * itch.io and Epic sales for a demo's game in the same months as its Steam samples, as the itch.io sync and an Epic
+ * import would have saved them: itch.io one USD row a day with no country (the difference between two days'
+ * lifetime totals) plus a baseline snapshot the day before; Epic daily rows per product and country, in USD, as one
+ * sample import. A demo can't connect a real key.
+ */
+function sampleStoreSales(db, studioId) {
+  const game = db.prepare('SELECT * FROM games WHERE studio_id = ? ORDER BY id').get(studioId);
+  const months = db.prepare('SELECT month, override_cents FROM revenue_months WHERE game_id = ? AND studio_id = ? ORDER BY month').all(game.id, studioId);
+  if (!months.length) return 0;
+  const cut = Number(game.steam_cut_pct) || 30, rate = Number(game.usd_rate) || 1;
+  const rnd = random(20261212);
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const start = Date.parse(months[0].month + '-01T00:00:00Z');
+  const lastMonth = months[months.length - 1].month;
+  const end = Date.UTC(+lastMonth.slice(0, 4), +lastMonth.slice(5, 7), 0);
+  const steamNet = Object.fromEntries(months.map((m) => [m.month, (m.override_cents || 0) / 100 / (1 - cut / 100) / rate]));
+  const pickOf = (list, i) => { let r = rnd() * list.reduce((a, x) => a + x[i], 0); for (const x of list) { r -= x[i]; if (r <= 0) return x; } return list[list.length - 1]; };
+  const round = (v) => Math.floor(v) + (rnd() < v - Math.floor(v) ? 1 : 0);
+
+  const out = { itch: new Map(), epic: new Map() };
+  for (const store of ['itch', 'epic']) {
+    const s = STORE_SAMPLE[store];
+    const plan = [];
+    for (let ms = start, i = 0; ms <= end; ms += 86400000, i++) {
+      const date = day(ms);
+      const w = (0.4 + 2.5 * Math.exp(-i / 7) + 0.8 * Math.exp(-i / 50)) * ([0, 6].includes(new Date(ms).getUTCDay()) ? 1.2 : 1);
+      s.products.forEach((p) => { if (!p.fromMonth || date >= months[p.fromMonth].month) plan.push({ date, month: date.slice(0, 7), p, w: w * p.share }); });
+    }
+    const expected = {};
+    plan.forEach((x) => { expected[x.month] = (expected[x.month] || 0) + x.w * x.p.price * (store === 'epic' ? 0.82 : 0.98); });
+    for (const x of plan) {
+      const n = round(x.w * steamNet[x.month] * s.share / (expected[x.month] || 1));
+      for (let u = 0; u < n; u++) {
+        const c = store === 'epic' ? pickOf(COUNTRIES, 1) : null;
+        const k = [x.date, x.p.id, c ? c[0] : ''].join('|');
+        const r = out[store].get(k) || { date: x.date, p: x.p, c, sold: 0, returned: 0 };
+        r.sold++; if (rnd() < s.refund) r.returned++;
+        out[store].set(k, r);
+      }
+    }
+  }
+
+  return tx(db, () => {
+    const ins = db.prepare(`INSERT INTO store_sales (studio_id, store, date, product_id, product_name, country, platform, currency,
+      gross_units, returned_units, net_units, gross4, returns4, tax4, net4, import_id) VALUES (?,?,?,?,?,?,?,'USD',?,?,?,?,?,?,?,?)`);
+    // itch.io: lifetime earnings in cents (no tax shown); a day's row is the change since the day before
+    let cents = 0, bought = 0;
+    for (const r of [...out.itch.values()].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+      const unit4 = Math.round(r.p.price * 100) * 100;
+      const gross4 = r.sold * unit4, returns4 = r.returned * unit4;
+      ins.run(studioId, 'itch', r.date, r.p.id, r.p.name, '', '', r.sold, r.returned, r.sold - r.returned, gross4, returns4, 0, gross4 - returns4, null);
+      cents += (gross4 - returns4) / 100; bought += r.sold - r.returned;
+    }
+    const p = STORE_SAMPLE.itch.products[0];
+    const snap = db.prepare('INSERT OR REPLACE INTO itch_snapshots (studio_id, itch_game_id, taken_on, title, earnings, purchases, downloads) VALUES (?,?,?,?,?,?,?)');
+    snap.run(studioId, p.id, day(start - 86400000), p.name, JSON.stringify({ USD: ITCH_BEFORE.cents }), ITCH_BEFORE.purchases, ITCH_BEFORE.downloads);
+    snap.run(studioId, p.id, day(end), p.name, JSON.stringify({ USD: ITCH_BEFORE.cents + cents }), ITCH_BEFORE.purchases + bought,
+      ITCH_BEFORE.downloads + Math.round(bought * 2.4));
+    // Epic: one sample import, prices in USD by region, VAT or sales tax by country
+    const epicRows = [...out.epic.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const imp = Number(db.prepare(`INSERT INTO store_imports (studio_id, store, file_name, imported_at, who, rows_used, first_date, last_date)
+      VALUES (?, 'epic', 'epic-sales-report-sample.csv', ?, 'Dioba', ?, ?, ?)`).run(studioId, iso(Date.now()), epicRows.length, day(start), day(end)).lastInsertRowid);
+    for (const r of epicRows) {
+      const unit4 = Math.round(r.p.price * r.c[3] * 100) * 100;
+      const gross4 = r.sold * unit4, returns4 = r.returned * unit4;
+      const tax4 = Math.round((gross4 - returns4) * r.c[2] / (1 + r.c[2]));
+      ins.run(studioId, 'epic', r.date, r.p.id, r.p.name, r.c[0], 'Windows', r.sold, r.returned, r.sold - r.returned, gross4, returns4, tax4, gross4 - returns4 - tax4, imp);
+    }
+    return out.itch.size + epicRows.length;
+  });
+}
+
 /** "in 23 hours", "in 40 minutes": how long a demo has left. */
 function timeLeft(studio, nowMs = Date.now()) {
   const min = Math.max(0, Math.round((Date.parse(studio.demo_until) - nowMs) / 60000));
   return min >= 90 ? 'in ' + Math.round(min / 60) + ' hours' : 'in ' + min + ' minutes';
 }
 
-module.exports = { create, cleanup, sampleSales, isDemo, isDemoEmail, timeLeft, DEMO_HOURS, MAX_DEMOS };
+module.exports = { create, cleanup, sampleSales, sampleStoreSales, isDemo, isDemoEmail, timeLeft, DEMO_HOURS, MAX_DEMOS };
