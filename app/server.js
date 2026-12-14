@@ -75,6 +75,19 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
     log.error('Link email not sent: the daily cap for this address or the hourly cap for the site was reached.');
     return false;
   };
+  // Emails a studio's own actions send (invites, statements, "paid" notes) go to addresses the studio typed in. Caps per
+  // studio and per address stop an account from using Dioba to flood someone's inbox or using up Dioba's sending
+  // allowance, which would also stop everyone's login links. Login and sign-up links have their own caps above.
+  const studioMailDay = rateLimiter(config.studioMailPerDay || 150, 86400e3), recipientMailDay = rateLimiter(config.recipientMailPerDay || 20, 86400e3);
+  const CAPPED = 'Dioba has sent as many emails as it allows for today';
+  async function sendFor(studio, msg) {
+    if (!studioMailDay('studio:' + studio.id) || !recipientMailDay(String(msg.to).toLowerCase())) {
+      log.error('Studio ' + studio.id + ': email not sent: the daily cap was reached.');
+      const e = new Error(CAPPED + (msg.to ? ' to ' + msg.to : '') + '. Try again tomorrow, or email hello@dioba.app if you need more.');
+      e.capped = true; throw e;
+    }
+    return send(msg);
+  }
   // Expired demo studios are deleted every hour (and whenever a new demo starts)
   setInterval(() => { try { demo.cleanup(db); } catch (e) { log.error('Demo cleanup failed: ' + e.message); } }, 3600e3).unref();
   const syncing = new Set(), itchSyncing = new Set();
@@ -85,7 +98,8 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
   const OLD_COOKIE = 'dioba_session=; Path=/studio; HttpOnly; SameSite=Lax; Max-Age=0' + (secure ? '; Secure' : '');   // before December 2026
 
   function cookies(req) {
-    return Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+    const dec = (v) => { try { return decodeURIComponent(v); } catch (e) { return v; } };   // a broken cookie from elsewhere never breaks a page
+    return Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, dec(v.join('='))]));
   }
   function ip(req) {
     const a = req.socket.remoteAddress || '';
@@ -116,8 +130,19 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
     if (!o || o === 'null') return !o;
     try { return new URL(o).host === (req.headers['x-forwarded-host'] || req.headers.host); } catch (e) { return false; }
   };
-  const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + (error ? 'err=' : 'ok=') + encodeURIComponent(text));
-  const noticeOf = (url) => url.searchParams.get('err') ? { text: url.searchParams.get('err'), error: true } : url.searchParams.get('ok') ? { text: url.searchParams.get('ok') } : null;
+  // A message shown after a form (?ok= or ?err=) carries a signature made with the server's secret, so only Dioba can
+  // write one: a link from someone else can't put their own words ("email us at ...") on a Dioba page.
+  const noticeKey = crypto.createHmac('sha256', secret).update('dioba notice v1').digest();
+  const noticeSig = (kind, text) => crypto.createHmac('sha256', noticeKey).update(kind + '|' + text).digest('base64url').slice(0, 22);
+  const noticeQuery = (text, error) => (error ? 'err=' : 'ok=') + encodeURIComponent(text) + '&n=' + noticeSig(error ? 'err' : 'ok', text);
+  const flash = (res, text, error, to = '/studio/') => redirect(res, to + '?' + noticeQuery(text, error));
+  const noticeOf = (url) => {
+    const kind = url.searchParams.get('err') ? 'err' : url.searchParams.get('ok') ? 'ok' : null;
+    if (!kind) return null;
+    const text = url.searchParams.get(kind), given = String(url.searchParams.get('n') || ''), want = noticeSig(kind, text);
+    if (given.length !== want.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want))) return null;
+    return kind === 'err' ? { text, error: true } : { text };
+  };
   /** The logged-in studio, with who is logged in: personId, personEmail and role (owner, editor or viewer). */
   const studioOf = (sess) => {
     const st = db.prepare('SELECT id, name, email, is_test, demo_until, free FROM studios WHERE id = ?').get(sess.studioId);
@@ -296,6 +321,8 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
   }
 
   return async function handle(req, res) {
+    // nginx reads a backslash as an ordinary character and the URL parser as "/", so the two would see different addresses
+    if (/\\|%5c/i.test(String(req.url).split('?')[0])) { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('Bad address'); }
     const url = new URL(req.url, 'http://local');
     const p = url.pathname.replace(/\/+$/, '') || '/';
     try {
@@ -331,7 +358,7 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
           const base = { studio, csrf: sess.csrf };
           if (studio.demo_until) return page(Object.assign(base, { message: 'The demo can\'t buy a plan. With your own account you choose one here.', links: [['Reserve a founding spot', '/reserve.html', true]] }));
           if (studio.realRole !== 'owner') return page(Object.assign(base, { message: 'Only the owner of ' + pages.esc(studio.name) + ' can choose its plan. Ask them, or see your plan in Settings.', links: [['Settings', '/studio/settings']] }));
-          if (st.live) return redirect(res, '/studio/settings?ok=' + encodeURIComponent('You already have a plan. Change it here, under Plan.') + '#plan');
+          if (st.live) return redirect(res, '/studio/settings?' + noticeQuery('You already have a plan. Change it here, under Plan.') + '#plan');
           if (!st.offers.includes(choice)) return page(Object.assign(base, { message: 'That plan isn\'t available.', links: [['Compare plans', '/#pricing', true]] }));
           return page(Object.assign(base, { founding: st.foundingOpen ? { left: st.foundingLeft } : null }));
         }
@@ -453,7 +480,7 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         try { id = demo.create(db); } catch (e) { log.error('Demo failed: ' + e.message); return html(res, 503, pages.messagePage('The demo is busy', e.message, ['Back to Dioba Sync', '/sync.html'])); }
         const s = auth.consumeLogin(db, auth.linkFor(db, id, 5));
         const g = games.list(db, id)[0];
-        return redirect(res, pages.gameUrl(g, '/payouts') + '?ok=' + encodeURIComponent('These are ' + g.name + '\'s payouts, worked out from its revenue and its team\'s deals. Open a month to see each person\'s statement.'),
+        return redirect(res, pages.gameUrl(g, '/payouts') + '?' + noticeQuery('These are ' + g.name + '\'s payouts, worked out from its revenue and its team\'s deals. Open a month to see each person\'s statement.'),
           { 'Set-Cookie': setCookie(s.cookie, demo.DEMO_HOURS * 3600) });
       }
       if (p === '/signup') {
@@ -463,10 +490,12 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         if (!loginByIp(ip(req)) || !loginByEmail(email)) return html(res, 429, again('Too many sign-up requests. Try again in an hour.'));
         let r;
         try { r = signup.start(db, f); } catch (e) { return html(res, 400, again(e.message)); }
-        if (mayMail(r.email)) try {
-          if (r.kind === 'login') await send(Object.assign({ to: r.email }, emails.login({ email: r.email, link: config.baseUrl + '/studio/auth?token=' + r.token })));
-          else await send(Object.assign({ to: r.email }, emails.signup({ email: r.email, studio: r.name, link: config.baseUrl + '/signup/confirm?token=' + r.token })));
-        } catch (e) { log.error('Sign-up email failed: ' + e.message); }
+        // In the background, like the login email: a new address and a known one answer equally fast
+        if (mayMail(r.email)) {
+          const m = r.kind === 'login' ? emails.login({ email: r.email, link: config.baseUrl + '/studio/auth?token=' + r.token })
+            : emails.signup({ email: r.email, studio: r.name, link: config.baseUrl + '/signup/confirm?token=' + r.token });
+          Promise.resolve().then(() => send(Object.assign({ to: r.email }, m))).catch((e) => log.error('Sign-up email failed: ' + e.message));
+        }
         return redirect(res, '/signup/sent');                 // the same answer whether or not the address had an account
       }
       if (p === '/signup/confirm') {
@@ -489,9 +518,9 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         const t = demo.isDemoEmail(email) ? null : auth.requestLogin(db, email);   // demo studios have no mailbox
         if (t && mayMail(email)) {   // unknown emails get the same page, so nobody can test which studios have accounts
           const link = config.baseUrl + '/studio/auth?token=' + t.token;
-          try {
-            await send(Object.assign({ to: email }, emails.login({ email, link })));
-          } catch (e) { log.error('Login email failed: ' + e.message); }
+          // Sent in the background: waiting for the mail server would make known addresses answer slower than unknown ones
+          Promise.resolve().then(() => send(Object.assign({ to: email }, emails.login({ email, link }))))
+            .catch((e) => log.error('Login email failed: ' + e.message));
         }
         return redirect(res, '/studio/login/sent');
       }
@@ -564,8 +593,8 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         log_(null, 'Person invited: ' + person.email, people.ROLES[person.role]);
         const link = config.baseUrl + '/studio/auth?token=' + auth.linkFor(db, studio.id, admin.INVITE_HOURS * 60, Date.now(), person.id);
         try {
-          await send(Object.assign({ to: person.email, replyTo: studio.personEmail }, emails.memberInvite({ studio, by: studio.personEmail, role: person.role, link, hours: admin.INVITE_HOURS })));
-        } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'Added ' + person.email + ', but the invite email failed. They can log in at dioba.app/studio/login with that address.', true, '/studio/settings'); }
+          await sendFor(studio, Object.assign({ to: person.email, replyTo: studio.personEmail }, emails.memberInvite({ studio, by: studio.personEmail, role: person.role, link, hours: admin.INVITE_HOURS })));
+        } catch (e) { log.error('Invite email failed: ' + e.message); return flash(res, 'Added ' + person.email + ', but ' + (e.capped ? e.message.charAt(0).toLowerCase() + e.message.slice(1) : 'the invite email failed.') + ' They can log in at dioba.app/studio/login with that address.', true, '/studio/settings'); }
         return flash(res, 'Invited ' + person.email + ' as ' + people.ROLES[person.role].toLowerCase() + '. They got an email with a login link.', false, '/studio/settings');
       }
       const pe = p.match(/^\/studio\/people\/(\d+)\/(role|remove)$/);
@@ -842,14 +871,15 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         const back = G('/payouts/' + sm[1]);
         if (sm[2] === 'send') {
           if (!f.confirm) return flash(res, 'Tick "I checked these amounts" first.', true, back);
-          let r;
+          let r, capped = false;
+          const capSend = async (m) => { try { return await sendFor(studio, m); } catch (e) { if (e.capped) capped = true; throw e; } };
           // A demo marks statements sent without emailing anyone
-          try { r = await payouts.sendMonth(db, secret, game, sm[1], { baseUrl: config.baseUrl, send: studio.demo_until ? async () => ({ demo: true }) : send, studio }); }
+          try { r = await payouts.sendMonth(db, secret, game, sm[1], { baseUrl: config.baseUrl, send: studio.demo_until ? async () => ({ demo: true }) : capSend, studio }); }
           catch (e) { return flash(res, e.message, true, back); }
           if (r.sent.length) log_(game.id, 'Statements sent for ' + payouts.monthLabel(sm[1]), r.sent.join(', '));
           const parts = [];
           if (r.sent.length) parts.push('Sent to ' + r.sent.join(', ') + '.');
-          if (r.failed.length) parts.push('Couldn\'t email ' + r.failed.join(', ') + '; try again in a minute.');
+          if (r.failed.length) parts.push('Couldn\'t email ' + r.failed.join(', ') + (capped ? ': ' + CAPPED + '. Try again tomorrow.' : '; try again in a minute.'));
           if (r.skipped.length) parts.push('No email for ' + r.skipped.join(', ') + '.');
           if (studio.demo_until && r.sent.length) parts.push('(Demo: nothing was emailed. Open a person\'s private link on the Team page to see what they would get.)');
           return flash(res, parts.join(' ') || 'Nothing new to send.', !!r.failed.length || !r.sent.length, back);
@@ -866,9 +896,9 @@ function createApp({ db, secret, config, fetchJson, itchFetch, mail, paddleFetch
         const st = db.prepare('SELECT * FROM statements WHERE member_id = ? AND month = ?').get(m.id, sm[1]);
         const detail = JSON.parse(st.detail);
         try {
-          await send(Object.assign({ to: m.email, replyTo: studio.email }, emails.paid({ studio, member: m, game: game.name, month: sm[1], total: detail.total,
+          await sendFor(studio, Object.assign({ to: m.email, replyTo: studio.email }, emails.paid({ studio, member: m, game: game.name, month: sm[1], total: detail.total,
             currency: detail.currency, date: st.paid_at, method: st.paid_method, link: config.baseUrl + '/studio/s/' + team.linkToken(db, secret, m) })));
-        } catch (e) { log.error('Paid email failed: ' + e.message); return flash(res, 'Marked paid, but the email to ' + m.name + ' failed. They can still see it on their statements page.', true, back); }
+        } catch (e) { log.error('Paid email failed: ' + e.message); return flash(res, 'Marked paid, but the email to ' + m.name + (e.capped ? ' wasn\'t sent: ' + CAPPED + '.' : ' failed.') + ' They can still see it on their statements page.', true, back); }
         return flash(res, 'Marked paid. ' + m.name + ' got an email.', false, back);
       }
       return notFound(res, sess);

@@ -109,7 +109,8 @@ CREATE TABLE IF NOT EXISTS studio_people (    -- who can log in to a studio, and
   email TEXT NOT NULL UNIQUE,                -- one studio per email address
   role TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
   invited_by TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  joined_at TEXT                             -- first login (owners: when the studio was made); NULL = invite not used yet
 );
 CREATE TABLE IF NOT EXISTS login_tokens (
   token_hash TEXT PRIMARY KEY,               -- sha256 of the token in the emailed link
@@ -321,6 +322,12 @@ const columns = (db, table) => db.prepare('PRAGMA table_info(' + table + ')').al
 
 /** Brings a database made by an earlier release up to date. Safe to run every time. */
 function migrate(db) {
+  // Release 15: when an invited person first logged in. An invite nobody has used yet no longer stops that address
+  // from signing up for a studio of its own. Everyone already there counts as joined.
+  if (!columns(db, 'studio_people').includes('joined_at')) {
+    db.exec('ALTER TABLE studio_people ADD COLUMN joined_at TEXT');
+    db.exec('UPDATE studio_people SET joined_at = created_at');
+  }
   // Release 14: itch.io sync and Epic Games Store imports (the new tables are in SCHEMA). Each game gets the store's cut
   // for both: itch.io reports gross revenue and keeps 10% by default; Epic keeps nothing of a game's first $1M a year,
   // then 12% (studios above that set 12).
@@ -356,8 +363,8 @@ function migrate(db) {
   for (const t of ['login_tokens', 'sessions']) {
     if (!columns(db, t).includes('person_id')) db.exec('ALTER TABLE ' + t + ' ADD COLUMN person_id INTEGER REFERENCES studio_people(id) ON DELETE CASCADE');
   }
-  db.exec(`INSERT INTO studio_people (studio_id, email, role, created_at)
-    SELECT id, email, 'owner', created_at FROM studios
+  db.exec(`INSERT INTO studio_people (studio_id, email, role, created_at, joined_at)
+    SELECT id, email, 'owner', created_at, created_at FROM studios
     WHERE id NOT IN (SELECT studio_id FROM studio_people WHERE role = 'owner') AND email NOT IN (SELECT email FROM studio_people)`);
   // Release 6 adds public demo studios
   if (!columns(db, 'studios').includes('demo_until')) db.exec('ALTER TABLE studios ADD COLUMN demo_until TEXT');

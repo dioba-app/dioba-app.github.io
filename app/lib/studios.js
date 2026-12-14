@@ -12,7 +12,7 @@ function addStudio(db, name, email) {
   if (db.prepare('SELECT 1 FROM studio_people WHERE email = ?').get(email)) throw new Error(email + ' already has a Dioba Sync login.');
   return tx(db, () => {
     const id = Number(db.prepare('INSERT INTO studios (name, email, created_at) VALUES (?, ?, ?)').run(name, email, now()).lastInsertRowid);
-    db.prepare("INSERT INTO studio_people (studio_id, email, role, created_at) VALUES (?, ?, 'owner', ?)").run(id, email, now());   // its owner
+    db.prepare("INSERT INTO studio_people (studio_id, email, role, created_at, joined_at) VALUES (?, ?, 'owner', ?, ?)").run(id, email, now(), now());   // its owner
     // Once plans are required (BILLING_REQUIRED=1), new studios need one; until then every studio is a free beta studio
     if (process.env.BILLING_REQUIRED === '1') db.prepare('UPDATE studios SET free = 0 WHERE id = ?').run(id);
     db.prepare("INSERT INTO games (studio_id, name, created_at) VALUES (?, 'My game', ?)").run(id, now());   // every studio starts with one game

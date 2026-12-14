@@ -40,6 +40,7 @@ function consumeLogin(db, t, nowMs = Date.now()) {
   const used = db.prepare('UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(iso(nowMs), row.token_hash);
   if (!used.changes) return null;
   const cookie = token();
+  if (row.person_id) db.prepare('UPDATE studio_people SET joined_at = ? WHERE id = ? AND joined_at IS NULL').run(iso(nowMs), row.person_id);
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(iso(nowMs));
   db.prepare('INSERT INTO sessions (session_hash, studio_id, person_id, csrf, created_at, expires_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(hash(cookie), row.studio_id, row.person_id || ownerId(db, row.studio_id), token(), iso(nowMs), iso(nowMs + SESSION_DAYS * 86400000), iso(nowMs));

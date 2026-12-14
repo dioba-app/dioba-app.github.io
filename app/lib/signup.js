@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { now } = require('./db');
 const studios = require('./studios');
 const auth = require('./auth');
+const history = require('./history');
 
 const MINUTES = 60;
 const EMAIL = /^[^@\s<>"]{1,64}@[^@\s<>"]{1,255}\.[A-Za-z]{2,}$/;
@@ -33,9 +34,12 @@ function check(f) {
  * Starts a sign-up. Returns { kind: 'new', token } for a new address (the link creates the account), or
  * { kind: 'login', token } when the address already has a login (the link just logs in).
  */
+/** An invite to someone else's studio that was never used: it doesn't count as having a login yet. */
+const pendingInvite = (db, email) => db.prepare("SELECT * FROM studio_people WHERE email = ? AND role != 'owner' AND joined_at IS NULL").get(email) || null;
+
 function start(db, f, nowMs = Date.now()) {
   const v = check(f);
-  const existing = auth.requestLogin(db, v.email, nowMs);
+  const existing = pendingInvite(db, v.email) ? null : auth.requestLogin(db, v.email, nowMs);
   if (existing) return Object.assign({ kind: 'login', token: existing.token }, v);
   db.prepare('DELETE FROM signup_tokens WHERE expires_at < ?').run(iso(nowMs));
   const token = crypto.randomBytes(32).toString('base64url');
@@ -54,6 +58,15 @@ function finish(db, token, nowMs = Date.now()) {
   if (!row || row.used_at || row.expires_at < iso(nowMs)) return null;
   if (!db.prepare('UPDATE signup_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(iso(nowMs), row.token_hash).changes) return null;
   let studioId, created = false;
+  // Someone invited this address to their studio and it was never used. The person who owns the address chose to make
+  // a studio of their own, so the unused invite is withdrawn (the inviting studio's History says so). Otherwise anyone
+  // could stop an address from ever signing up by inviting it first.
+  const pending = pendingInvite(db, row.email);
+  if (pending) {
+    db.prepare('DELETE FROM login_tokens WHERE person_id = ?').run(pending.id);
+    db.prepare('DELETE FROM studio_people WHERE id = ?').run(pending.id);
+    history.add(db, pending.studio_id, null, row.email, 'Invite withdrawn: ' + row.email, 'they signed up for a studio of their own before using the invite');
+  }
   const known = db.prepare('SELECT studio_id FROM studio_people WHERE email = ?').get(row.email);
   if (known) studioId = known.studio_id;
   else { studioId = studios.addStudio(db, row.studio_name, row.email); created = true; }

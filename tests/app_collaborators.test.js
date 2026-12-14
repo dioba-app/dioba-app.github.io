@@ -45,7 +45,7 @@ function req(method, p, { form, cookie } = {}) {
     r.on('error', reject); if (data) r.write(data); r.end();
   });
 }
-const msg = (r) => decodeURIComponent(String(r.headers.location || '')).replace(/\+/g, ' ');
+const msg = (r) => decodeURIComponent(String(r.headers.location || '')).replace(/\+/g, ' ').replace(/&n=[A-Za-z0-9_-]+/, '');   // without the notice's signature
 const G = '/studio/games/' + g.id;
 
 const tests = [];

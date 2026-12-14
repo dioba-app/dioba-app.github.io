@@ -372,6 +372,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual((s, h['Location']), (303, '/admin?done=feedback#feedback'))
         self.assertNotIn(fid, [r['id'] for r in self.app.store.feedback()])
 
+    def test_45_negative_content_length_is_refused_at_once(self):
+        # read(-1) would wait for the client to hang up, holding a thread; nginx refuses these too, this is the second lock
+        s = socket.create_connection(self.srv.server_address, timeout=3)
+        s.sendall(b'POST /api/feedback HTTP/1.1\r\nHost: dioba.app\r\nContent-Type: application/json\r\nContent-Length: -1\r\n\r\n')
+        self.assertIn(b' 400 ', s.recv(200))
+        s.close()
+
     def test_21_passwords_hash_and_verify(self):
         h = dioba_api.hash_password('secret-password-1')
         self.assertTrue(h.startswith('scrypt$32768$8$1$'))

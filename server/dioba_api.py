@@ -860,7 +860,7 @@ def make_handler(app):
 
         def body_fields(self, limit=MAX_BODY):
             n = int(self.headers.get('Content-Length') or 0)
-            if n > limit:
+            if n < 0 or n > limit:   # a negative length would make read() wait for the client to hang up
                 raise ValueError('too large')
             raw = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
             if 'application/json' in (self.headers.get('Content-Type') or ''):
