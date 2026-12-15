@@ -17,6 +17,7 @@ Dioba is made by an independent developer in Croatia. The name is the Croatian w
 
 <!-- blog:start (written by tools/blog.py) -->
 - [Blog](https://dioba.app/blog/): real stories of small indie games that took off, with sources.
+- [How a $6 hide-and-seek game made in two months sold 20 million copies](https://dioba.app/blog/meccha-chameleon-two-month-hide-and-seek-20-million-copies/): Two developers built Meccha Chameleon in about two months, spent nothing on ads and sold 20 million copies. What small teams can learn from how they did it.
 - [What is recoupment? A plain-English guide for game teams](https://dioba.app/blog/what-is-recoupment-game-revenue-share/): Recoupment explained for indie game teams: how advances and costs are paid back from revenue, 100% versus split recoupment, and a worked example.
 - [Rev-share agreement checklist for indie game teams](https://dioba.app/blog/rev-share-agreement-checklist-indie-game-teams/): What to put in writing before a small game team works on a revenue share: the split, what counts as revenue, recoupment, caps, leaving and payments.
 - [Peak: two studios, a one-month jam and 10 million copies](https://dioba.app/blog/peak-two-studios-one-month-jam-10-million-copies/): Aggro Crab and Landfall made Peak in a month-long jam in Seoul, and it sold 10 million copies. What teams who build a game together should settle first.
